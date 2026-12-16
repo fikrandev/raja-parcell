@@ -1,0 +1,2245 @@
+﻿/**
+ * Raja Parcel - Agen Panel Main App
+ * All pages embedded for mobile performance
+ */
+
+(function() {
+    'use strict';
+
+    // Auth guard
+    if (!API.isLoggedIn() || API.getUser()?.role !== 'agen') {
+        window.location.href = API.path('/agen/login.html');
+        return;
+    }
+
+    const user = API.getUser();
+    document.getElementById('headerName').textContent = user.name || 'Agen';
+    if (user.photo) {
+        document.getElementById('headerAvatar').innerHTML = `<img src="${user.photo}" alt="Avatar">`;
+    }
+
+    const requestPermissionOnce = () => RajaUI.requestNotificationPermission();
+    window.addEventListener('click', requestPermissionOnce, { once: true });
+    window.addEventListener('touchstart', requestPermissionOnce, { once: true });
+
+    // Navigation
+    window.navigateAgent = function(page) {
+        window.location.hash = page;
+    };
+
+    function handleHash() {
+        const hash = window.location.hash.replace('#', '') || 'dashboard';
+        const normalizedPage = hash === 'portfolio' ? 'packages' : hash;
+        const page = AgenPages[normalizedPage] ? normalizedPage : 'dashboard';
+        const activeNavPage = ['depositReceived', 'depositPending', 'depositRejected'].includes(page)
+            ? 'deposit'
+            : page;
+        
+        // Update bottom nav
+        document.querySelectorAll('.bnav-item').forEach(el => el.classList.remove('active'));
+        const active = document.querySelector(`.bnav-item[data-page="${activeNavPage}"]`);
+        if (active) active.classList.add('active');
+
+        // Load page
+        AgenPages[page].load();
+    }
+
+    window.addEventListener('hashchange', handleHash);
+    setTimeout(handleHash, 100);
+})();
+
+// ============================================
+// AGEN PAGES
+// ============================================
+const AgenPages = {
+    // ==========================================
+    // DASHBOARD
+    // ==========================================
+    dashboard: {
+        membersCache: [],
+        packagesCache: [],
+
+        openMemberEdit(memberId) {
+            AgenPages.members.members = Array.isArray(this.membersCache) ? this.membersCache : [];
+            AgenPages.members.packages = Array.isArray(this.packagesCache) ? this.packagesCache : [];
+            AgenPages.members.showForm(memberId);
+        },
+
+        deleteMember(memberId) {
+            const id = Number(memberId || 0);
+            if (id <= 0) {
+                RajaUI.error('ID anggota tidak valid');
+                return;
+            }
+
+            const targetMember = (this.membersCache || []).find((item) => Number(item.id) === id);
+            const memberName = targetMember?.name || 'anggota ini';
+
+            RajaUI.confirm(
+                `Yakin ingin menghapus ${memberName}? Tindakan ini permanen, termasuk riwayat pembayaran anggota.`,
+                async () => {
+                    const result = await API.post('/members/delete.php', { id });
+                    if (!result.success) {
+                        RajaUI.error(result.message || 'Gagal menghapus anggota');
+                        return;
+                    }
+
+                    RajaUI.toast(result.message || 'Anggota berhasil dihapus', 'success');
+                    this.load();
+                },
+                'Hapus Anggota'
+            );
+        },
+
+        showAddMemberForm(packages = []) {
+            const packageOptions = (packages || []).map((pkg) => ({
+                value: pkg.id,
+                label: `${pkg.name} (${formatRupiah(pkg.price || 0)})`
+            }));
+
+            if (packageOptions.length === 0) {
+                RajaUI.warning('Belum ada paket aktif. Hubungi owner untuk menyiapkan paket dulu.');
+                return;
+            }
+
+            RajaUI.formModal({
+                title: 'Tambah Anggota',
+                submitText: 'Simpan Anggota',
+                fields: [
+                    { name: 'name', label: 'Nama', type: 'text', required: true, placeholder: 'Nama anggota' },
+                    { name: 'phone', label: 'No HP', type: 'text', required: true, placeholder: '08xxxxxxxxxx' },
+                    { name: 'region_name', label: 'Wilayah', type: 'text', required: true, placeholder: 'Contoh: Palu Barat' },
+                    { name: 'address', label: 'Alamat', type: 'textarea', required: true, placeholder: 'Alamat lengkap anggota' },
+                    { name: 'package_id', label: 'Jenis Paket', type: 'select', required: true, options: packageOptions }
+                ],
+                onSubmit: async (data, btn) => {
+                    const payload = {
+                        name: String(data.name || '').trim(),
+                        phone: String(data.phone || '').trim(),
+                        region_name: String(data.region_name || '').trim(),
+                        address: String(data.address || '').trim(),
+                        package_id: parseInt(data.package_id || '0', 10)
+                    };
+
+                    if (!payload.name || !payload.phone || !payload.region_name || !payload.address || payload.package_id <= 0) {
+                        RajaUI.error('Semua field wajib diisi dengan benar');
+                        return false;
+                    }
+
+                    const result = await API.post('/members/create.php', payload, btn);
+                    if (!result.success) {
+                        RajaUI.error(result.message || 'Gagal menambah anggota');
+                        return false;
+                    }
+
+                    RajaUI.toast(result.message || 'Anggota berhasil ditambahkan', 'success');
+                    this.load();
+                }
+            });
+        },
+
+        async load() {
+            const dashboardPage = this;
+            const content = document.getElementById('appContent');
+            content.innerHTML = '<div class="animate-fade-in"><p style="color:#9CA3AF;text-align:center;padding:2rem">Memuat dashboard...</p></div>';
+
+            const result = await API.get('/members/list.php?all=1');
+            if (!result.success) {
+                content.innerHTML = RajaUI.emptyState('Gagal memuat data');
+                return;
+            }
+
+            const members = Array.isArray(result.data?.members) ? result.data.members : [];
+            const activePackages = Array.isArray(result.data?.packages) ? result.data.packages : [];
+            this.membersCache = members;
+            this.packagesCache = activePackages;
+
+            const tableRowsHtml = members.length > 0
+                ? members.map((member, index) => {
+                    const targetTotal = Number(member.target_total || 0);
+                    const remainingAmount = Number(member.remaining_amount || Math.max(0, targetTotal - Number(member.total_paid || 0)));
+                    const paidDays = Number(member.paid_days || 0);
+                    const targetDays = Number(member.target_days || 0);
+                    const safePoint = Number(member.package_safe_point || 70);
+                    const isSafe = paidDays >= safePoint;
+                    const safeStatusBadge = isSafe
+                        ? '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#ECFDF5;border:1px solid #BBF7D0;color:#166534;font-size:0.7rem;font-weight:800">Aman</span>'
+                        : '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;font-size:0.7rem;font-weight:800">Belum Aman</span>';
+                    return `
+                        <tr>
+                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;text-align:center">${index + 1}</td>
+                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#111827">${member.name || '-'}</td>
+                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">${member.package_name || '-'}</td>
+                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;color:#1E3A8A;font-weight:700">${paidDays}/${targetDays} hari (aman: ${safePoint})</td>
+                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#1E3A8A">${formatRupiah(targetTotal)}</td>
+                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#B91C1C">${formatRupiah(remainingAmount)}</td>
+                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">
+                                ${safeStatusBadge}
+                            </td>
+                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">
+                                <div style="display:flex;gap:0.4rem;align-items:center;flex-wrap:wrap">
+                                    <button type="button" class="agen-btn" style="width:auto;min-height:30px;padding:0.34rem 0.58rem;background:#FEF3C7;color:#92400E;font-size:0.73rem;font-weight:800;border-radius:8px" onclick="AgenPages.dashboard.openMemberEdit(${Number(member.id)})">
+                                        Edit
+                                    </button>
+                                    <button type="button" class="agen-btn" style="width:auto;min-height:30px;padding:0.34rem 0.58rem;background:#FEE2E2;color:#B91C1C;font-size:0.73rem;font-weight:800;border-radius:8px" onclick="AgenPages.dashboard.deleteMember(${Number(member.id)})">
+                                        Hapus
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    `;
+                }).join('')
+                : `<tr><td colspan="8" style="padding:1rem;text-align:center;color:#9CA3AF">Belum ada data anggota.</td></tr>`;
+
+            content.innerHTML = `
+                <div class="animate-fade-in">
+                    <div class="section-card">
+                        <h3 class="section-title">Data Anggota Agen</h3>
+                        <div style="overflow:auto;border:1px solid #E5E7EB;border-radius:12px">
+                            <table style="width:100%;border-collapse:collapse;min-width:860px;font-size:0.8rem;background:#fff">
+                                <thead>
+                                    <tr style="background:#F8FAFC;color:#475569;text-transform:uppercase;font-size:0.72rem;letter-spacing:0.04em">
+                                        <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:center">No</th>
+                                        <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Nama</th>
+                                        <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Jenis Paket</th>
+                                        <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Titik Aman</th>
+                                        <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Total Harus Dibayar</th>
+                                        <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Sisa Pembayaran</th>
+                                        <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Status</th>
+                                        <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${tableRowsHtml}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <button id="btnAddMemberHome" type="button" class="home-fab" aria-label="Tambah Anggota">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+                        <path d="M12 5v14"/>
+                        <path d="M5 12h14"/>
+                    </svg>
+                </button>
+            `;
+
+            const addButton = document.getElementById('btnAddMemberHome');
+            if (addButton) {
+                addButton.addEventListener('click', () => {
+                    dashboardPage.showAddMemberForm(result.data?.packages || []);
+                });
+            }
+        }
+    },
+
+    // ==========================================
+    // DEPOSIT (SETOR)
+    // ==========================================
+    deposit: {
+        readyMembers: [],
+        selectedMemberIds: [],
+        selectedMemberDays: {},
+        historyDeposits: [],
+        historyStatusTab: 'verified',
+        composerSearchQuery: '',
+        summary: {
+            totalReceivedByAgent: 0,
+            verifiedDeposits: 0,
+            remainingToDeposit: 0,
+            pendingCount: 0,
+            pendingAmount: 0
+        },
+        filters: {
+            startDate: '',
+            endDate: ''
+        },
+        getMemberById(memberId) {
+            return (this.readyMembers || []).find(member => String(member.member_id) === String(memberId)) || null;
+        },
+        getMemberMaxDays(member) {
+            return Math.max(1, Number(member?.unpaid_days || 0));
+        },
+        getMemberUnitAmount(member) {
+            const unpaidDays = Number(member?.unpaid_days || 0);
+            const unpaidAmount = Number(member?.unpaid_amount || 0);
+            if (unpaidDays > 0 && unpaidAmount > 0) {
+                return unpaidAmount / unpaidDays;
+            }
+            const dailyAmount = Number(member?.daily_amount || 0);
+            return dailyAmount > 0 ? dailyAmount : 0;
+        },
+        getSelectedDayCount(memberId) {
+            const member = this.getMemberById(memberId);
+            if (!member) return 0;
+            const maxDays = this.getMemberMaxDays(member);
+            const raw = Number(this.selectedMemberDays?.[String(memberId)] || maxDays);
+            return Math.min(maxDays, Math.max(1, raw));
+        },
+        setSelectedDayCount(memberId, dayCount) {
+            const member = this.getMemberById(memberId);
+            if (!member) return;
+            const maxDays = this.getMemberMaxDays(member);
+            const safe = Math.min(maxDays, Math.max(1, Number(dayCount || 1)));
+            this.selectedMemberDays[String(memberId)] = safe;
+        },
+        ensureMemberSelected(memberId) {
+            const numericId = Number(memberId);
+            if (!this.selectedMemberIds.includes(numericId)) {
+                this.selectedMemberIds.push(numericId);
+            }
+        },
+        toggleMemberSelection(memberId, checked) {
+            const numericId = Number(memberId);
+            if (checked) {
+                this.ensureMemberSelected(numericId);
+                this.setSelectedDayCount(numericId, this.getSelectedDayCount(numericId));
+                return;
+            }
+            this.selectedMemberIds = (this.selectedMemberIds || []).filter(id => Number(id) !== numericId);
+        },
+        changeSelectedDayCount(memberId, delta = 0) {
+            const current = this.getSelectedDayCount(memberId);
+            this.setSelectedDayCount(memberId, current + Number(delta || 0));
+            this.ensureMemberSelected(memberId);
+        },
+        getSelectedReadyMembers() {
+            const selectedSet = new Set((this.selectedMemberIds || []).map(id => String(id)));
+            return (this.readyMembers || [])
+                .filter(member => selectedSet.has(String(member.member_id)))
+                .map(member => {
+                    const selectedDays = this.getSelectedDayCount(member.member_id);
+                    const unitAmount = this.getMemberUnitAmount(member);
+                    return {
+                        ...member,
+                        selected_days: selectedDays,
+                        selected_amount: Math.round((unitAmount * selectedDays) * 100) / 100
+                    };
+                });
+        },
+        getComposerFilteredMembers() {
+            const keyword = (this.composerSearchQuery || '').trim().toLowerCase();
+            if (!keyword) return this.readyMembers || [];
+            return (this.readyMembers || []).filter(member => {
+                const haystack = [
+                    member.member_name,
+                    member.package_name,
+                    member.phone
+                ].filter(Boolean).join(' ').toLowerCase();
+                return haystack.includes(keyword);
+            });
+        },
+        getSelectedSummary(selectedMembers = null) {
+            const rows = Array.isArray(selectedMembers) ? selectedMembers : this.getSelectedReadyMembers();
+            return rows.reduce((acc, member) => {
+                acc.memberCount += 1;
+                acc.paymentCount += Number(member.payment_count || 0);
+                acc.totalDays += Number(member.selected_days ?? member.unpaid_days ?? 0);
+                acc.totalAmount += Number(member.selected_amount ?? member.unpaid_amount ?? 0);
+                return acc;
+            }, {
+                memberCount: 0,
+                paymentCount: 0,
+                totalDays: 0,
+                totalAmount: 0
+            });
+        },
+        async fetchReadyMembers() {
+            const result = await API.get('/deposits/ready-members.php');
+            if (result.success) {
+                this.readyMembers = result.data?.members || [];
+                const validIds = new Set(this.readyMembers.map(member => String(member.member_id)));
+                this.selectedMemberIds = (this.selectedMemberIds || []).filter(id => validIds.has(String(id)));
+                const normalizedDays = {};
+                this.readyMembers.forEach(member => {
+                    const key = String(member.member_id);
+                    const maxDays = this.getMemberMaxDays(member);
+                    const existing = Number(this.selectedMemberDays?.[key] || maxDays);
+                    normalizedDays[key] = Math.min(maxDays, Math.max(1, existing));
+                });
+                this.selectedMemberDays = normalizedDays;
+            }
+            return result;
+        },
+        renderDepositList(deposits) {
+            if (!deposits.length) {
+                const emptyMessage = (this.filters.startDate || this.filters.endDate)
+                    ? 'Belum ada setoran untuk filter tanggal ini.'
+                    : 'Belum ada setoran. Ketuk + untuk setor.';
+                return RajaUI.emptyState(emptyMessage);
+            }
+
+            return deposits.map(dep => {
+                const statusClassMap = { verified: 'verified', pending: 'pending', rejected: 'rejected' };
+                const statusClass = statusClassMap[dep.status] || 'pending';
+
+                return `
+                    <div class="deposit-history-card" data-deposit-id="${dep.id}" style="cursor:pointer">
+                        <div class="deposit-history-head">
+                            <div class="deposit-history-title-wrap">
+                                <div class="deposit-history-icon ${statusClass}">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                </div>
+                                <div>
+                                    <div class="deposit-history-package">${dep.package_name || '-'}</div>
+                                    <div class="deposit-history-date">${formatDate(dep.created_at)}</div>
+                                </div>
+                            </div>
+                            <div>${RajaUI.statusBadge(dep.status)}</div>
+                        </div>
+
+                        <div class="deposit-history-grid">
+                            <div class="deposit-history-item">
+                                <span>Jumlah Setor</span>
+                                <strong class="${statusClass}">${formatRupiah(dep.amount)}</strong>
+                            </div>
+                            <div class="deposit-history-item">
+                                <span>Total Hari</span>
+                                <strong>${dep.total_days || 0} hari</strong>
+                            </div>
+                            <div class="deposit-history-item">
+                                <span>Anggota Dipilih</span>
+                                <strong>${dep.member_names || '-'}</strong>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        },
+        getDepositsByStatus(status) {
+            return (this.historyDeposits || []).filter(dep => dep.status === status);
+        },
+        renderHistoryTabs() {
+            const tabs = [
+                { key: 'verified', label: 'Setoran Diterima', page: 'depositReceived' },
+                { key: 'pending', label: 'Setoran Pending', page: 'depositPending' },
+                { key: 'rejected', label: 'Setoran Ditolak', page: 'depositRejected' }
+            ];
+            return `
+                <div class="deposit-status-tabs">
+                    ${tabs.map(tab => {
+                        const isActive = this.historyStatusTab === tab.key;
+                        const count = this.getDepositsByStatus(tab.key).length;
+                        return `
+                            <button type="button" class="deposit-status-tab${isActive ? ' active' : ''}" onclick="navigateAgent('${tab.page}')">
+                                <span>${tab.label}</span>
+                                <strong>${count}</strong>
+                            </button>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+        },
+        renderHistoryByActiveTab() {
+            const rows = this.getDepositsByStatus(this.historyStatusTab);
+            if (!rows.length) {
+                return `<div style="padding:1rem 0.4rem;color:#6B7280;font-weight:600">Belum ada data ${this.historyStatusTab === 'verified' ? 'setoran diterima' : this.historyStatusTab === 'pending' ? 'setoran pending' : 'setoran ditolak'}.</div>`;
+            }
+            return this.renderDepositList(rows);
+        },
+        showDepositDetail(depId) {
+            const dep = (this.historyDeposits || []).find(row => String(row.id) === String(depId));
+            if (!dep) return;
+            const methodLabel = dep.payment_method === 'tunai' ? 'Tunai' : 'Transfer';
+            const proofHtml = dep.proof_photo
+                ? `<a href="${dep.proof_photo}" target="_blank" rel="noopener noreferrer" class="deposit-proof-link">Lihat Bukti Transfer</a>`
+                : '<span style="color:#6B7280">-</span>';
+
+            RajaUI.modal({
+                title: 'Detail Setoran',
+                icon: 'info',
+                confirmText: 'Tutup',
+                html: `
+                    <div style="text-align:left;display:grid;gap:0.55rem">
+                        <div><strong>Tanggal:</strong> ${formatDate(dep.created_at)}</div>
+                        <div><strong>Paket:</strong> ${dep.package_name || '-'}</div>
+                        <div><strong>Jumlah Setor:</strong> ${formatRupiah(dep.amount || 0)}</div>
+                        <div><strong>Total Hari:</strong> ${dep.total_days || 0} hari</div>
+                        <div><strong>Anggota:</strong> ${dep.member_names || '-'}</div>
+                        <div><strong>Metode:</strong> ${methodLabel}</div>
+                        <div><strong>Status:</strong> ${dep.status || '-'}</div>
+                        <div><strong>Keterangan:</strong> ${dep.description || '-'}</div>
+                        <div><strong>Bukti:</strong> ${proofHtml}</div>
+                    </div>
+                `
+            });
+        },
+        bindHistoryInteractions(rootElement) {
+            if (!rootElement) return;
+            rootElement.querySelectorAll('[data-deposit-id]').forEach(card => {
+                if (card.dataset.bound === '1') return;
+                card.dataset.bound = '1';
+                card.addEventListener('click', () => {
+                    this.showDepositDetail(card.dataset.depositId);
+                });
+            });
+        },
+        async renderStatusPage(status, title) {
+            const content = document.getElementById('appContent');
+            content.innerHTML = '<div class="animate-fade-in"><p style="color:#9CA3AF;text-align:center;padding:2rem">Memuat data setoran...</p></div>';
+
+            const depositsRes = await this.fetchDeposits();
+            const deposits = depositsRes.success ? (depositsRes.data || []) : [];
+            this.historyDeposits = deposits;
+            const filtered = deposits.filter(dep => dep.status === status);
+
+            const emptyText = status === 'verified'
+                ? 'Belum ada setoran diterima.'
+                : status === 'pending'
+                    ? 'Belum ada setoran pending.'
+                    : 'Belum ada setoran ditolak.';
+            const listHtml = filtered.length
+                ? this.renderDepositList(filtered)
+                : `<div style="padding:1rem 0.4rem;color:#6B7280;font-weight:600">${emptyText}</div>`;
+
+            content.innerHTML = `
+                <div class="animate-fade-in">
+                    <div class="section-card">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:0.7rem;margin-bottom:0.9rem">
+                            <h3 class="section-title" style="margin:0">${title}</h3>
+                            <button type="button" class="agen-btn" onclick="navigateAgent('deposit')" style="background:#F3F4F6;color:#374151">Kembali</button>
+                        </div>
+                        <div class="deposit-history-list">${listHtml}</div>
+                    </div>
+                </div>
+            `;
+
+            this.bindHistoryInteractions(content);
+        },
+        renderReadyMemberCards(interactive = false, memberRows = null) {
+            const rows = Array.isArray(memberRows)
+                ? memberRows
+                : (interactive ? this.getComposerFilteredMembers() : (this.readyMembers || []));
+
+            if (!rows.length) {
+                return RajaUI.emptyState(
+                    interactive && this.composerSearchQuery
+                        ? 'Anggota tidak ditemukan. Coba kata kunci lain.'
+                        : 'Belum ada pembayaran anggota yang siap disetorkan'
+                );
+            }
+
+            const selectedSet = new Set((this.selectedMemberIds || []).map(id => String(id)));
+            return rows.map(member => {
+                const isChecked = selectedSet.has(String(member.member_id));
+                const cardClass = interactive
+                    ? `deposit-ready-card deposit-ready-card--selectable${isChecked ? ' is-selected' : ''}`
+                    : 'deposit-ready-card';
+                const startTag = interactive
+                    ? `<div class="${cardClass}" data-member-card="${member.member_id}">`
+                    : `<div class="${cardClass}">`;
+                const endTag = '</div>';
+                const selectedDays = this.getSelectedDayCount(member.member_id);
+                const maxDays = this.getMemberMaxDays(member);
+                const selectedAmount = Math.round((this.getMemberUnitAmount(member) * selectedDays) * 100) / 100;
+
+                if (interactive) {
+                    return `
+                        ${startTag}
+                            <div class="deposit-ready-main">
+                                <input type="checkbox" class="deposit-member-check deposit-ready-checkbox" value="${member.member_id}" ${isChecked ? 'checked' : ''}>
+                                <div class="deposit-ready-body">
+                                    <div class="deposit-ready-headline" style="margin-bottom:0.55rem">
+                                        <div style="min-width:0;flex:1">
+                                            <strong class="deposit-ready-name">${member.member_name}</strong>
+                                        </div>
+                                        <div class="deposit-ready-amount-wrap">
+                                            <div class="deposit-ready-amount-label">Nominal Setor</div>
+                                            <div class="deposit-ready-amount">${formatRupiah(selectedAmount)}</div>
+                                        </div>
+                                    </div>
+                                    <div class="deposit-day-picker" data-stop-toggle="1" style="margin-bottom:0">
+                                        <div class="deposit-day-picker-left">
+                                            <div class="deposit-day-picker-label">Jumlah hari setor</div>
+                                            <div class="deposit-day-picker-sub">${selectedDays} / ${maxDays} hari</div>
+                                        </div>
+                                        <div class="deposit-day-stepper">
+                                            <button type="button" class="deposit-day-btn" data-member-id="${member.member_id}" data-day-action="minus" aria-label="Kurangi hari">-</button>
+                                            <div class="deposit-day-value">${selectedDays}</div>
+                                            <button type="button" class="deposit-day-btn" data-member-id="${member.member_id}" data-day-action="plus" aria-label="Tambah hari">+</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        ${endTag}
+                    `;
+                }
+
+                return `
+                    ${startTag}
+                        <div class="deposit-ready-main">
+                            <div class="deposit-ready-body">
+                                <div class="deposit-ready-headline">
+                                    <div style="min-width:0;flex:1">
+                                        <div class="deposit-ready-name-wrap">
+                                            <strong class="deposit-ready-name">${member.member_name}</strong>
+                                            <span class="deposit-ready-package">${member.package_name || 'Tanpa paket'}</span>
+                                        </div>
+                                        <div class="deposit-ready-sub">${member.payment_count || 0} pembayaran tercatat</div>
+                                    </div>
+                                    <div class="deposit-ready-amount-wrap">
+                                        <div class="deposit-ready-amount-label">Nominal Setor</div>
+                                        <div class="deposit-ready-amount">${formatRupiah(member.unpaid_amount || 0)}</div>
+                                    </div>
+                                </div>
+                                <div class="deposit-ready-sub">${member.unpaid_days || 0} hari siap setor</div>
+                            </div>
+                        </div>
+                    ${endTag}
+                `;
+            }).join('');
+        },
+        updateComposerSummary(modalElement) {
+            if (!modalElement) return;
+            const summaryEl = modalElement.querySelector('#depositSelectedSummary');
+            const submitBtn = modalElement.querySelector('#rp-form-submit') || modalElement.querySelector('#btnSubmitDepositCheckout');
+            const metaEl = modalElement.querySelector('#depositComposerMeta');
+            const countEl = modalElement.querySelector('#depositComposerCount');
+            const selectedMembers = this.getSelectedReadyMembers();
+            const summary = this.getSelectedSummary(selectedMembers);
+            const filteredMembers = this.getComposerFilteredMembers();
+            const availableSummary = this.getSelectedSummary(this.readyMembers || []);
+
+            if (metaEl) {
+                metaEl.textContent = `${filteredMembers.length} anggota tampil • ${formatRupiah(availableSummary.totalAmount)} siap disetor`;
+            }
+
+            if (countEl) {
+                countEl.textContent = `${selectedMembers.length} dipilih`;
+            }
+
+            if (summaryEl) {
+                summaryEl.innerHTML = summary.memberCount > 0
+                    ? `
+                        <div class="deposit-composer-summary-grid">
+                            <div>
+                                <div class="deposit-composer-summary-title">Ringkasan Setoran</div>
+                                <div class="deposit-composer-summary-amount">${formatRupiah(summary.totalAmount)}</div>
+                                <div class="deposit-composer-summary-meta">${summary.memberCount} anggota • ${summary.totalDays} hari dipilih</div>
+                            </div>
+                            <div class="deposit-composer-summary-status">
+                                <div class="label">Status</div>
+                                <div class="value">Siap dikirim</div>
+                                <div class="note">Periksa metode dan bukti sebelum submit.</div>
+                            </div>
+                        </div>
+                    `
+                    : `
+                        <div class="deposit-composer-empty">
+                            <div>
+                                <div class="title">Belum ada anggota dipilih</div>
+                                <div class="desc">Centang anggota yang pembayarannya ingin disetorkan.</div>
+                            </div>
+                            <div class="available">
+                                <div class="label">Tersedia</div>
+                                <div class="value">${formatRupiah(availableSummary.totalAmount)}</div>
+                            </div>
+                        </div>
+                    `;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = summary.memberCount === 0;
+                submitBtn.style.opacity = summary.memberCount === 0 ? '0.65' : '1';
+                submitBtn.style.cursor = summary.memberCount === 0 ? 'not-allowed' : 'pointer';
+            }
+        },
+        bindComposerEvents(modalElement) {
+            if (!modalElement) return;
+
+            modalElement.querySelectorAll('.deposit-member-check').forEach(input => {
+                if (input.dataset.bound === '1') return;
+                input.dataset.bound = '1';
+                input.addEventListener('change', (e) => {
+                    const memberId = Number(e.target.value);
+                    this.toggleMemberSelection(memberId, !!e.target.checked);
+                    this.refreshComposerList(modalElement);
+                });
+            });
+
+            modalElement.querySelectorAll('[data-member-card]').forEach(card => {
+                if (card.dataset.bound === '1') return;
+                card.dataset.bound = '1';
+                card.addEventListener('click', (e) => {
+                    if (e.target.closest('[data-stop-toggle="1"]') || e.target.closest('.deposit-member-check')) {
+                        return;
+                    }
+                    const checkbox = card.querySelector('.deposit-member-check');
+                    if (!checkbox) return;
+                    checkbox.checked = !checkbox.checked;
+                    this.toggleMemberSelection(Number(checkbox.value), checkbox.checked);
+                    this.refreshComposerList(modalElement);
+                });
+            });
+
+            modalElement.querySelectorAll('.deposit-day-btn').forEach(btn => {
+                if (btn.dataset.bound === '1') return;
+                btn.dataset.bound = '1';
+                btn.addEventListener('click', (e) => {
+                    const memberId = Number(e.currentTarget.dataset.memberId || 0);
+                    if (memberId <= 0) return;
+                    const action = e.currentTarget.dataset.dayAction;
+                    this.changeSelectedDayCount(memberId, action === 'minus' ? -1 : 1);
+                    this.refreshComposerList(modalElement);
+                });
+            });
+
+            const selectAllBtn = modalElement.querySelector('#btnDepositSelectAll');
+            if (selectAllBtn && selectAllBtn.dataset.bound !== '1') {
+                selectAllBtn.dataset.bound = '1';
+                selectAllBtn.addEventListener('click', () => {
+                    this.selectedMemberIds = this.readyMembers.map(member => Number(member.member_id));
+                    (this.readyMembers || []).forEach(member => {
+                        this.setSelectedDayCount(member.member_id, this.getMemberMaxDays(member));
+                    });
+                    this.refreshComposerList(modalElement);
+                });
+            }
+
+            const clearBtn = modalElement.querySelector('#btnDepositClear');
+            if (clearBtn && clearBtn.dataset.bound !== '1') {
+                clearBtn.dataset.bound = '1';
+                clearBtn.addEventListener('click', () => {
+                    this.selectedMemberIds = [];
+                    this.refreshComposerList(modalElement);
+                });
+            }
+
+            const searchInput = modalElement.querySelector('#depositMemberSearch');
+            if (searchInput && searchInput.dataset.bound !== '1') {
+                searchInput.dataset.bound = '1';
+                searchInput.addEventListener('input', (e) => {
+                    this.composerSearchQuery = e.target.value || '';
+                    this.refreshComposerList(modalElement);
+                });
+            }
+        },
+        refreshComposerList(modalElement) {
+            const listEl = modalElement?.querySelector('#depositReadyMemberList');
+            if (listEl) {
+                listEl.innerHTML = this.renderReadyMemberCards(true, this.getComposerFilteredMembers());
+            }
+            this.updateComposerSummary(modalElement);
+            this.bindComposerEvents(modalElement);
+        },
+        async fetchDeposits() {
+            const params = new URLSearchParams();
+            if (this.filters.startDate) params.set('start_date', this.filters.startDate);
+            if (this.filters.endDate) params.set('end_date', this.filters.endDate);
+
+            const query = params.toString();
+            return API.get(`/deposits/list.php${query ? `?${query}` : ''}`);
+        },
+        bindFilterEvents() {
+            const startInput = document.getElementById('depositStartDate');
+            const endInput = document.getElementById('depositEndDate');
+            const applyBtn = document.getElementById('btnApplyDepositFilter');
+            const resetBtn = document.getElementById('btnResetDepositFilter');
+
+            if (!startInput || !endInput || !applyBtn || !resetBtn) return;
+
+            applyBtn.addEventListener('click', async () => {
+                if (startInput.value && endInput.value && startInput.value > endInput.value) {
+                    RajaUI.error('Tanggal awal tidak boleh lebih besar dari tanggal akhir');
+                    return;
+                }
+
+                this.filters.startDate = startInput.value;
+                this.filters.endDate = endInput.value;
+
+                const listWrap = document.getElementById('depositList');
+                if (listWrap) {
+                    listWrap.innerHTML = '<p class="deposit-loading-state">Memuat riwayat setoran...</p>';
+                }
+
+                const depositsRes = await this.fetchDeposits();
+                const deposits = depositsRes.success ? depositsRes.data : [];
+                if (listWrap) {
+                    listWrap.innerHTML = this.renderDepositList(deposits);
+                }
+            });
+
+            resetBtn.addEventListener('click', async () => {
+                this.filters.startDate = '';
+                this.filters.endDate = '';
+                startInput.value = '';
+                endInput.value = '';
+
+                const listWrap = document.getElementById('depositList');
+                if (listWrap) {
+                    listWrap.innerHTML = '<p class="deposit-loading-state">Memuat semua setoran...</p>';
+                }
+
+                const depositsRes = await this.fetchDeposits();
+                const deposits = depositsRes.success ? depositsRes.data : [];
+                if (listWrap) {
+                    listWrap.innerHTML = this.renderDepositList(deposits);
+                }
+            });
+        },
+        async load() {
+            const content = document.getElementById('appContent');
+            content.innerHTML = '<div class="animate-fade-in"><p style="color:#9CA3AF;text-align:center;padding:2rem">Memuat checkout setoran...</p></div>';
+
+            const [readyRes, depositsRes] = await Promise.all([
+                this.fetchReadyMembers(),
+                this.fetchDeposits()
+            ]);
+
+            if (!readyRes.success) {
+                content.innerHTML = RajaUI.emptyState(readyRes.message || 'Gagal memuat data setoran');
+                return;
+            }
+
+            const deposits = depositsRes.success ? depositsRes.data : [];
+            this.historyDeposits = deposits;
+            const readyMembers = readyRes.data?.members || [];
+            const readySummary = readyRes.data?.summary || {
+                member_count: 0,
+                payment_count: 0,
+                total_days: 0,
+                total_amount: 0
+            };
+            const hasReadyMembers = readyMembers.length > 0;
+
+            this.composerSearchQuery = '';
+            this.selectedMemberIds = [];
+            (readyMembers || []).forEach(member => {
+                this.setSelectedDayCount(member.member_id, this.getMemberMaxDays(member));
+            });
+
+            const checkoutFormHtml = hasReadyMembers
+                ? `
+                        <div style="margin-top:1rem;display:grid;gap:0.72rem">
+                            <div class="rp-form-group">
+                                <label class="rp-form-label">Metode Setor</label>
+                                <select id="depositCheckoutMethod" class="rp-form-input">
+                                    <option value="transfer">Transfer</option>
+                                    <option value="tunai">Tunai</option>
+                                </select>
+                                <div id="depositMethodInfo" class="deposit-method-info" style="margin-top:0.45rem"></div>
+                            </div>
+                            <div class="rp-form-group">
+                                <label class="rp-form-label">Tgl Setor</label>
+                                <input type="date" id="depositCheckoutDate" class="rp-form-input" value="${new Date().toISOString().slice(0, 10)}">
+                            </div>
+                            <div class="rp-form-group">
+                                <label class="rp-form-label">Keterangan (Opsional)</label>
+                                <textarea id="depositCheckoutDesc" class="rp-form-input" rows="3" placeholder="Contoh: Setoran harian anggota"></textarea>
+                            </div>
+                            <div class="rp-form-group">
+                                <label class="rp-form-label" id="depositCheckoutProofLabel">Bukti Transfer <span class="text-red-400">*</span></label>
+                                <input type="file" id="depositCheckoutProof" class="rp-form-input" accept="image/*">
+                            </div>
+                            <button type="button" id="btnSubmitDepositCheckout" class="agen-btn agen-btn-primary" style="width:100%;min-height:46px">
+                                Kirim Setoran
+                            </button>
+                        </div>
+                `
+                : `
+                        <div style="margin-top:0.4rem;padding:1.2rem 0.4rem;color:#6B7280;font-size:0.96rem;font-weight:700;text-align:center">
+                            Belum ada uang yang bisa di setorkan
+                        </div>
+                `;
+            const checkoutBodyHtml = hasReadyMembers
+                ? `
+                        <div class="deposit-ready-summary-grid">
+                            <div class="deposit-ready-summary-item">
+                                <div class="label">Siap Setor</div>
+                                <div class="value">${Number(readySummary.member_count || 0)} anggota</div>
+                            </div>
+                            <div class="deposit-ready-summary-item blue">
+                                <div class="label">Total Hari Siap</div>
+                                <div class="value">${Number(readySummary.total_days || 0)} hari</div>
+                            </div>
+                            <div class="deposit-ready-summary-item green">
+                                <div class="label">Total Nominal Siap</div>
+                                <div class="value">${formatRupiah(Number(readySummary.total_amount || 0))}</div>
+                            </div>
+                            <div class="deposit-ready-summary-item amber">
+                                <div class="label">Transaksi Bayar</div>
+                                <div class="value">${Number(readySummary.payment_count || 0)} transaksi</div>
+                            </div>
+                        </div>
+
+                        <div class="deposit-composer" style="margin-top:0.9rem">
+                            <div class="deposit-composer-head">
+                                <div class="deposit-composer-main">
+                                    <div class="deposit-composer-title-row">
+                                        <div class="deposit-composer-title">Pilih Anggota Setoran</div>
+                                        <span id="depositComposerCount" class="deposit-composer-count">0 dipilih</span>
+                                    </div>
+                                    <div class="deposit-composer-desc">Bisa pilih semua atau satu-satu, lalu atur jumlah hari setor per anggota.</div>
+                                    <div id="depositComposerMeta" class="deposit-composer-meta"></div>
+                                </div>
+                                <div class="deposit-composer-actions">
+                                    <button type="button" id="btnDepositSelectAll" class="agen-btn deposit-composer-btn select-all">Pilih Semua</button>
+                                    <button type="button" id="btnDepositClear" class="agen-btn deposit-composer-btn clear">Kosongkan</button>
+                                </div>
+                            </div>
+                            <div class="deposit-composer-search">
+                                <input type="search" id="depositMemberSearch" class="rp-form-input" placeholder="Cari nama anggota atau paket...">
+                            </div>
+                            <div id="depositSelectedSummary" class="deposit-composer-summary"></div>
+                            <div id="depositReadyMemberList" class="deposit-composer-list"></div>
+                        </div>
+                `
+                : '';
+
+            content.innerHTML = `
+                <div class="animate-fade-in">
+                    <div class="section-card">
+                        <h3 class="section-title">Riwayat Setoran</h3>
+                        <div id="depositHistoryTabs">${this.renderHistoryTabs()}</div>
+                    </div>
+
+                    <div class="section-card">
+                        <div class="deposit-ready-head">
+                            <div>
+                                <h3 class="section-title deposit-ready-title">Checkout Setoran</h3>
+                                <p class="deposit-ready-desc">Centang anggota yang mau disetor, atur jumlah hari, lalu kirim seperti checkout.</p>
+                            </div>
+                        </div>
+
+                        ${checkoutBodyHtml}
+
+                        ${checkoutFormHtml}
+                    </div>
+                </div>
+            `;
+
+            if (hasReadyMembers) {
+                this.refreshComposerList(content);
+            }
+
+            const methodInput = content.querySelector('#depositCheckoutMethod');
+            const proofInput = content.querySelector('#depositCheckoutProof');
+            const proofLabel = content.querySelector('#depositCheckoutProofLabel');
+            const methodInfo = content.querySelector('#depositMethodInfo');
+            const submitBtn = content.querySelector('#btnSubmitDepositCheckout');
+
+            const syncProofField = () => {
+                if (!methodInput || !proofInput || !proofLabel || !methodInfo) return;
+                const isTransfer = methodInput.value === 'transfer';
+                proofInput.required = isTransfer;
+                proofLabel.innerHTML = isTransfer
+                    ? 'Bukti Transfer <span class="text-red-400">*</span>'
+                    : 'Bukti Setor (Opsional)';
+                methodInfo.innerHTML = isTransfer
+                    ? '<strong style="color:#1D4ED8">Transfer:</strong> upload bukti transfer agar owner cepat verifikasi.'
+                    : '<strong style="color:#166534">Tunai:</strong> bukti foto opsional, boleh tetap diupload untuk dokumentasi.';
+            };
+
+            if (methodInput) {
+                methodInput.addEventListener('change', syncProofField);
+                syncProofField();
+            }
+
+            if (submitBtn) {
+                submitBtn.addEventListener('click', async () => {
+                    if (!this.selectedMemberIds.length) {
+                        RajaUI.error('Pilih minimal 1 anggota yang mau disetor');
+                        return;
+                    }
+
+                    const selectedMembers = this.getSelectedReadyMembers();
+                    const selectedDayMap = {};
+                    selectedMembers.forEach(member => {
+                        selectedDayMap[String(member.member_id)] = Number(member.selected_days || member.unpaid_days || 1);
+                    });
+
+                    const formData = new FormData();
+                    formData.set('member_ids', JSON.stringify(this.selectedMemberIds));
+                    formData.set('member_day_counts', JSON.stringify(selectedDayMap));
+                    formData.set('payment_method', methodInput?.value || 'transfer');
+                    formData.set('deposit_date', content.querySelector('#depositCheckoutDate')?.value || new Date().toISOString().slice(0, 10));
+                    formData.set('description', content.querySelector('#depositCheckoutDesc')?.value || '');
+
+                    const file = proofInput?.files?.[0];
+                    if (file) {
+                        try {
+                            const compressed = await RajaUI.compressImage(file);
+                            formData.set('proof_photo', compressed);
+                        } catch (err) {
+                            formData.set('proof_photo', file);
+                        }
+                    }
+
+                    const result = await API.upload('/deposits/create.php', formData, submitBtn);
+                    if (!result.success) {
+                        RajaUI.error(result.message || 'Gagal mengirim setoran');
+                        return;
+                    }
+
+                    RajaUI.success(`${result.message}. Total setor ${formatRupiah(result.data?.total_amount || 0)}.`);
+                    this.selectedMemberIds = [];
+                    this.selectedMemberDays = {};
+                    this.load();
+                });
+            }
+        },
+
+        async showDepositForm() {
+            const self = this;
+            if (!self.readyMembers.length) {
+                const readyRes = await self.fetchReadyMembers();
+                if (!readyRes.success) {
+                    RajaUI.error(readyRes.message || 'Gagal memuat daftar anggota siap setor');
+                    return;
+                }
+            }
+
+            if (self.readyMembers.length === 0) {
+                RajaUI.warning('Belum ada pembayaran anggota yang siap disetorkan.');
+                return;
+            }
+
+            const fields = [
+                { name: 'payment_method', label: 'Metode Setor', type: 'select', required: true, value: 'transfer', options: [
+                    { value: 'tunai', label: 'Tunai' },
+                    { value: 'transfer', label: 'Transfer' }
+                ] },
+                { name: 'deposit_date', label: 'Tgl Setor', type: 'date', required: true, value: new Date().toISOString().slice(0, 10) },
+                { name: 'description', label: 'Keterangan (Opsional)', type: 'textarea', placeholder: 'Keterangan setoran...' },
+                { name: 'proof_photo', label: 'Bukti Transfer', type: 'file', required: true }
+            ];
+
+            const modal = RajaUI.formModal({
+                title: 'Input Setoran',
+                size: 'lg',
+                submitText: 'Kirim Setoran',
+                fields,
+                onSubmit: async (data, btn, formData) => {
+                    if (!self.selectedMemberIds.length) {
+                        RajaUI.error('Pilih minimal 1 anggota yang mau disetorkan');
+                        return false;
+                    }
+
+                    formData.set('member_ids', JSON.stringify(self.selectedMemberIds));
+                    const selectedDayMap = {};
+                    self.getSelectedReadyMembers().forEach(member => {
+                        selectedDayMap[String(member.member_id)] = Number(member.selected_days || member.unpaid_days || 1);
+                    });
+                    formData.set('member_day_counts', JSON.stringify(selectedDayMap));
+
+                    const methodInput = modal.element.querySelector('[name="payment_method"]');
+                    const selectedMethod = methodInput ? methodInput.value : 'transfer';
+                    formData.set('payment_method', selectedMethod);
+
+                    const fileInput = document.querySelector('#rp-form-modal input[type="file"]');
+                    if (fileInput && fileInput.files[0]) {
+                        try {
+                            const compressed = await RajaUI.compressImage(fileInput.files[0]);
+                            formData.set('proof_photo', compressed);
+                        } catch (err) {
+                            formData.set('proof_photo', fileInput.files[0]);
+                        }
+                    } else if (selectedMethod !== 'transfer') {
+                        formData.delete('proof_photo');
+                    }
+
+                    const result = await API.upload('/deposits/create.php', formData, btn);
+                    if (result.success) {
+                        const totalAmount = result.data?.total_amount || self.getSelectedSummary().totalAmount || 0;
+                        RajaUI.success(`${result.message}. Total setor ${formatRupiah(totalAmount)}.`);
+                        await RajaUI.requestNotificationPermission();
+                        await RajaUI.notify({
+                            title: 'Setoran Berhasil Dikirim',
+                            body: 'Setoran Anda sudah masuk dan sedang menunggu verifikasi admin.',
+                            tag: 'agent-deposit-created',
+                            data: { url: API.path('/agen/index.html#deposit') }
+                        });
+                        self.selectedMemberIds = [];
+                        self.selectedMemberDays = {};
+                        self.load();
+                    } else {
+                        RajaUI.error(result.message);
+                        return false;
+                    }
+                }
+            });
+
+            const formEl = modal.element.querySelector('#rp-modal-form');
+            if (formEl) {
+                self.composerSearchQuery = '';
+                const picker = document.createElement('div');
+                picker.className = 'deposit-composer';
+                picker.innerHTML = `
+                    <div class="deposit-composer-head">
+                        <div class="deposit-composer-main">
+                            <div class="deposit-composer-title-row">
+                                <div class="deposit-composer-title">Pilih Pembayaran Anggota</div>
+                                <span id="depositComposerCount" class="deposit-composer-count">0 dipilih</span>
+                            </div>
+                            <div class="deposit-composer-desc">Centang anggota yang pembayarannya ingin dimasukkan ke setoran ini, lalu sistem akan menghitung total setor otomatis.</div>
+                            <div id="depositComposerMeta" class="deposit-composer-meta"></div>
+                        </div>
+                        <div class="deposit-composer-actions">
+                            <button type="button" id="btnDepositSelectAll" class="agen-btn deposit-composer-btn select-all">Pilih Semua</button>
+                            <button type="button" id="btnDepositClear" class="agen-btn deposit-composer-btn clear">Kosongkan</button>
+                        </div>
+                    </div>
+                    <div class="deposit-composer-search">
+                        <input type="search" id="depositMemberSearch" class="rp-form-input" placeholder="Cari nama anggota atau paket...">
+                    </div>
+                    <div id="depositSelectedSummary" class="deposit-composer-summary"></div>
+                    <div id="depositReadyMemberList" class="deposit-composer-list"></div>
+                `;
+                formEl.insertBefore(picker, formEl.firstChild);
+                self.refreshComposerList(modal.element);
+            }
+
+            const methodInput = modal.element.querySelector('[name="payment_method"]');
+            const methodGroup = methodInput ? methodInput.closest('.rp-form-group') : null;
+            const proofInput = modal.element.querySelector('input[name="proof_photo"]');
+            const proofGroup = proofInput ? proofInput.closest('.rp-form-group') : null;
+            const proofLabel = proofGroup ? proofGroup.querySelector('.rp-form-label') : null;
+            let methodInfo = modal.element.querySelector('#depositMethodInfo');
+
+            if (methodGroup && !methodInfo) {
+                methodInfo = document.createElement('div');
+                methodInfo.id = 'depositMethodInfo';
+                methodInfo.className = 'deposit-method-info';
+                methodGroup.appendChild(methodInfo);
+            }
+
+            const syncProofField = () => {
+                if (!methodInput || !proofInput || !proofGroup || !proofLabel) return;
+                const isTransfer = methodInput.value === 'transfer';
+                proofInput.required = isTransfer;
+                proofLabel.innerHTML = isTransfer
+                    ? 'Bukti Transfer <span class="text-red-400">*</span>'
+                    : 'Bukti Setor (Opsional)';
+                proofGroup.style.display = 'block';
+                if (methodInfo) {
+                    methodInfo.innerHTML = isTransfer
+                        ? '<strong style="color:#1D4ED8">Transfer:</strong> upload bukti transfer agar owner bisa memverifikasi setoran lebih cepat.'
+                        : '<strong style="color:#166534">Tunai:</strong> bukti foto opsional. Anda tetap bisa menambahkan foto jika perlu dokumentasi.';
+                }
+            };
+
+            if (methodInput) {
+                methodInput.addEventListener('change', syncProofField);
+                syncProofField();
+            }
+        }
+    },
+
+    // ==========================================
+    // FINANCE (KEUANGAN)
+    // ==========================================
+    finance: {
+        async load() {
+            const content = document.getElementById('appContent');
+            content.innerHTML = '<div class="animate-fade-in"><p style="color:#9CA3AF;text-align:center;padding:2rem">Memuat data keuangan...</p></div>';
+
+            const result = await API.get('/dashboard/agent.php');
+            if (!result.success) {
+                content.innerHTML = RajaUI.emptyState(result.message || 'Gagal memuat data keuangan');
+                return;
+            }
+
+            const data = result.data || {};
+            const membersSummary = data.members?.summary_all || {};
+            const depositSummary = data.deposits || {};
+            const syncSummary = data.sync || {};
+
+            const totalMustDeposit = Number(
+                syncSummary.member_total_paid
+                ?? membersSummary.total_paid
+                ?? 0
+            );
+            const totalDeposited = Number(
+                syncSummary.verified_deposit_total
+                ?? depositSummary.total_verified_all
+                ?? data.total_deposits_all
+                ?? 0
+            );
+            const remainingPayment = Number(
+                syncSummary.remaining_to_deposit
+                ?? Math.max(0, totalMustDeposit - totalDeposited)
+            );
+
+            content.innerHTML = `
+                <div class="animate-fade-in">
+                    <div class="section-card">
+                        <h3 class="section-title">Keuangan Setoran</h3>
+                        <div style="display:grid;gap:0.75rem">
+                            <div style="padding:0.9rem 1rem;border-radius:14px;background:#EFF6FF;border:1px solid #BFDBFE">
+                                <div style="font-size:0.78rem;color:#1D4ED8;margin-bottom:0.2rem;font-weight:700">Total Uang yang Harus Disetorkan</div>
+                                <div style="font-size:1.24rem;line-height:1.2;color:#1E3A8A;font-weight:900">${formatRupiah(totalMustDeposit)}</div>
+                            </div>
+                            <div style="padding:0.9rem 1rem;border-radius:14px;background:#ECFDF5;border:1px solid #BBF7D0">
+                                <div style="font-size:0.78rem;color:#166534;margin-bottom:0.2rem;font-weight:700">Uang yang Sudah Disetorkan</div>
+                                <div style="font-size:1.24rem;line-height:1.2;color:#166534;font-weight:900">${formatRupiah(totalDeposited)}</div>
+                            </div>
+                            <div style="padding:0.9rem 1rem;border-radius:14px;background:#FEF2F2;border:1px solid #FECACA">
+                                <div style="font-size:0.78rem;color:#B91C1C;margin-bottom:0.2rem;font-weight:700">Sisa Pembayaran</div>
+                                <div style="font-size:1.24rem;line-height:1.2;color:#991B1B;font-weight:900">${formatRupiah(remainingPayment)}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+    },
+
+    // ==========================================
+    // DEPOSIT STATUS PAGES
+    // ==========================================
+    depositReceived: {
+        async load() {
+            await AgenPages.deposit.renderStatusPage('verified', 'Setoran Diterima');
+        }
+    },
+    depositPending: {
+        async load() {
+            await AgenPages.deposit.renderStatusPage('pending', 'Setoran Pending');
+        }
+    },
+    depositRejected: {
+        async load() {
+            await AgenPages.deposit.renderStatusPage('rejected', 'Setoran Ditolak');
+        }
+    },
+
+    // ==========================================
+    // MEMBERS (ANGGOTA)
+    // ==========================================
+    members: {
+        members: [],
+        packages: [],
+        summary: null,
+        showAll: false,
+        searchQuery: '',
+
+        getMemberById(memberId) {
+            return this.members.find(m => String(m.id) === String(memberId)) || null;
+        },
+
+        getFilteredMembers() {
+            const keyword = (this.searchQuery || '').trim().toLowerCase();
+            if (!keyword) return this.members;
+            return this.members.filter(member => (member.name || '').toLowerCase().includes(keyword));
+        },
+
+        async fetchData() {
+            const endpoint = this.showAll ? '/members/list.php?all=1' : '/members/list.php';
+            const result = await API.get(endpoint);
+            if (!result.success) return result;
+
+            this.members = result.data?.members || [];
+            this.packages = result.data?.packages || [];
+            this.summary = result.data?.summary || {
+                total_members: 0,
+                total_paid: 0,
+                total_undeposited: 0,
+                total_deposited: 0,
+                total_target: 0,
+                total_remaining: 0,
+                percentage: 0
+            };
+
+            return result;
+        },
+
+        renderMemberCards() {
+            const filteredMembers = this.getFilteredMembers();
+
+            if (!this.members.length) {
+                return RajaUI.emptyState('Belum ada anggota. Tambahkan anggota pertama Anda.');
+            }
+
+            if (!filteredMembers.length) {
+                return RajaUI.emptyState('Anggota tidak ditemukan. Coba kata kunci lain.');
+            }
+
+            return filteredMembers.map(member => {
+                const percentage = Number(member.percentage || 0);
+                const pct = Math.min(percentage, 100);
+                const color = pct >= 100 ? '#16A34A' : pct >= 50 ? '#F59E0B' : '#DC2626';
+                const canPay = member.status === 'active';
+                const progressBg = pct >= 100 ? '#ECFDF5' : pct >= 50 ? '#FFF7ED' : '#FEF2F2';
+                const remainingAmount = Number(member.remaining_amount || 0);
+                const remainingDays = Number(member.remaining_days || 0);
+                const paidDays = Number(member.paid_days || 0);
+                const targetDays = Number(member.target_days || 0);
+                const undepositedDays = Number(member.undeposited_days || 0);
+                const undepositedAmount = Number(member.undeposited_amount || 0);
+                const lastPaymentText = member.last_payment_date ? formatDate(member.last_payment_date) : 'Belum ada pembayaran';
+                const progressNote = pct >= 100
+                    ? 'Target selesai'
+                    : `${remainingDays} hari lagi &middot; ${formatRupiah(remainingAmount)} tersisa`;
+                const undepositedBg = undepositedAmount > 0 ? '#FEF2F2' : '#ECFDF5';
+                const undepositedBorder = undepositedAmount > 0 ? '#FECACA' : '#BBF7D0';
+                const undepositedTitleColor = undepositedAmount > 0 ? '#B91C1C' : '#166534';
+                const undepositedValueColor = undepositedAmount > 0 ? '#991B1B' : '#166534';
+                const memberMeta = [
+                    member.start_date ? `Mulai ${formatDate(member.start_date)}` : '',
+                    member.phone ? member.phone : ''
+                ].filter(Boolean).join(' &middot; ');
+
+                return `
+                    <div class="section-card" style="margin-bottom:0.85rem;padding:1rem;border:1px solid #EEF2F7;box-shadow:0 8px 24px rgba(15,23,42,0.06)">
+                        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.75rem;margin-bottom:0.75rem">
+                            <div style="min-width:0;flex:1">
+                                <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;margin-bottom:0.35rem">
+                                    <h4 style="font-size:1rem;font-weight:800;color:#111827;margin:0">${member.name}</h4>
+                                    ${RajaUI.statusBadge(member.status)}
+                                </div>
+                                <div style="display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center">
+                                    <span style="display:inline-flex;align-items:center;padding:0.28rem 0.6rem;border-radius:999px;background:#F8FAFC;border:1px solid #E2E8F0;font-size:0.73rem;font-weight:700;color:#475569">${member.package_name || 'Tanpa paket'}</span>
+                                    <span style="font-size:0.74rem;color:#64748B">${memberMeta}</span>
+                                </div>
+                            </div>
+                            <div style="min-width:102px;padding:0.7rem 0.8rem;border-radius:16px;background:${progressBg};text-align:right;border:1px solid rgba(15,23,42,0.06)">
+                                <div style="font-size:0.7rem;color:#6B7280">Progress</div>
+                                <div style="font-size:1.35rem;line-height:1.05;font-weight:800;color:${color}">${percentage}%</div>
+                                <div style="font-size:0.7rem;color:#6B7280;margin-top:0.2rem">${paidDays}/${targetDays} hari</div>
+                            </div>
+                        </div>
+
+                        <div class="progress-bar" style="height:10px;margin-bottom:0.45rem;background:#E5E7EB">
+                            <div class="progress-fill" style="width:${pct}%;background:${color}"></div>
+                        </div>
+                        <div style="font-size:0.74rem;color:${pct >= 100 ? '#166534' : '#6B7280'};margin-bottom:0.85rem">${progressNote}</div>
+
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.55rem;margin-bottom:0.8rem">
+                            <div style="padding:0.75rem;border-radius:14px;background:#F8FAFC;border:1px solid #E2E8F0">
+                                <div style="font-size:0.71rem;color:#64748B;margin-bottom:0.2rem">Total Bayar (Semua)</div>
+                                <div style="font-size:0.92rem;font-weight:800;color:#111827">${formatRupiah(member.total_paid || 0)}</div>
+                            </div>
+                            <div style="padding:0.75rem;border-radius:14px;background:#FFF7ED;border:1px solid #FED7AA">
+                                <div style="font-size:0.71rem;color:#9A3412;margin-bottom:0.2rem">Sisa Bayar</div>
+                                <div style="font-size:0.92rem;font-weight:800;color:#C2410C">${formatRupiah(remainingAmount)}</div>
+                            </div>
+                            <div style="padding:0.75rem;border-radius:14px;background:#EFF6FF;border:1px solid #BFDBFE">
+                                <div style="font-size:0.71rem;color:#1D4ED8;margin-bottom:0.2rem">Setor / Hari</div>
+                                <div style="font-size:0.9rem;font-weight:800;color:#1E3A8A">${formatRupiah(member.daily_amount || 0)}</div>
+                            </div>
+                            <div style="padding:0.75rem;border-radius:14px;background:#F0FDF4;border:1px solid #BBF7D0">
+                                <div style="font-size:0.71rem;color:#166534;margin-bottom:0.2rem">Target</div>
+                                <div style="font-size:0.9rem;font-weight:800;color:#166534">${formatRupiah(member.target_total || 0)}</div>
+                            </div>
+                        </div>
+
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.65rem;flex-wrap:wrap;margin-bottom:0.85rem;padding:0.7rem 0.85rem;border-radius:14px;background:${undepositedBg};border:1px solid ${undepositedBorder}">
+                            <div>
+                                <div style="font-size:0.72rem;color:${undepositedTitleColor};margin-bottom:0.16rem">Belum Disetor ke Owner</div>
+                                <div style="font-size:0.84rem;font-weight:700;color:${undepositedValueColor}">
+                                    ${undepositedDays} hari &middot; ${formatRupiah(undepositedAmount)}
+                                </div>
+                            </div>
+                            <div style="font-size:0.72rem;color:${undepositedTitleColor};font-weight:800">
+                                ${undepositedAmount > 0 ? 'Perlu disetor' : 'Sudah tersetor semua'}
+                            </div>
+                        </div>
+
+                        <div style="display:flex;justify-content:space-between;gap:0.65rem;flex-wrap:wrap;align-items:center;margin-bottom:0.85rem;padding:0.8rem 0.85rem;border-radius:14px;background:#FCFCFD;border:1px solid #F1F5F9">
+                            <div>
+                                <div style="font-size:0.71rem;color:#64748B;margin-bottom:0.2rem">Bayar Terakhir</div>
+                                <div style="font-size:0.82rem;font-weight:700;color:#0F172A">${lastPaymentText}</div>
+                            </div>
+                            <div style="text-align:right">
+                                <div style="font-size:0.71rem;color:#64748B;margin-bottom:0.2rem">Sisa Hari</div>
+                                <div style="font-size:0.82rem;font-weight:700;color:${remainingDays === 0 ? '#166534' : '#B45309'}">${remainingDays} hari</div>
+                            </div>
+                        </div>
+
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.45rem">
+                            <button type="button" class="agen-btn" style="grid-column:1 / -1;width:100%;padding:0.65rem 0.75rem;background:${canPay ? 'linear-gradient(135deg,#DC2626,#B91C1C)' : '#E5E7EB'};color:${canPay ? 'white' : '#6B7280'}" onclick="AgenPages.members.showPaymentForm(${member.id})" ${canPay ? '' : 'disabled'}>
+                                Catat Bayar
+                            </button>
+                            <button type="button" class="agen-btn" style="width:100%;padding:0.65rem 0.75rem;background:#F3F4F6;color:#374151" onclick="AgenPages.members.showHistory(${member.id})">
+                                Riwayat
+                            </button>
+                            <button type="button" class="agen-btn" style="width:100%;padding:0.65rem 0.75rem;background:#FEF3C7;color:#92400E" onclick="AgenPages.members.showForm(${member.id})">
+                                Edit
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        },
+
+        async load() {
+            const content = document.getElementById('appContent');
+            content.innerHTML = '<div class="animate-fade-in"><p style="color:#9CA3AF;text-align:center;padding:2rem">Memuat data anggota...</p></div>';
+
+            const result = await this.fetchData();
+            if (!result.success) {
+                content.innerHTML = RajaUI.emptyState(result.message || 'Gagal memuat data anggota');
+                return;
+            }
+
+            const summary = this.summary || {
+                total_members: 0,
+                total_paid: 0,
+                total_undeposited: 0,
+                total_deposited: 0,
+                total_target: 0,
+                total_remaining: 0,
+                percentage: 0
+            };
+
+            content.innerHTML = `
+                <div class="animate-fade-in">
+                    <div class="section-card" style="background:linear-gradient(135deg,#111827,#1F2937);color:white">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.8rem">
+                            <h3 style="font-size:1rem;font-weight:800;margin:0;color:white">Rekap Anggota</h3>
+                            <span style="font-size:1.15rem;font-weight:800;color:#FCD34D">${summary.percentage || 0}%</span>
+                        </div>
+                        <div class="progress-bar" style="height:8px;background:rgba(255,255,255,0.2);margin-bottom:0.8rem">
+                            <div class="progress-fill" style="width:${Math.min(summary.percentage || 0, 100)}%;background:linear-gradient(90deg,#FCD34D,#F59E0B)"></div>
+                        </div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;font-size:0.8rem">
+                            <div>Total Anggota: <strong>${summary.total_members || 0}</strong></div>
+                            <div>Total Terbayar: <strong>${formatRupiah(summary.total_paid || 0)}</strong></div>
+                            <div>Sudah Disetor Owner: <strong>${formatRupiah(summary.total_deposited || 0)}</strong></div>
+                            <div>Belum Disetor Owner: <strong>${formatRupiah(summary.total_undeposited || 0)}</strong></div>
+                            <div>Total Target: <strong>${formatRupiah(summary.total_target || 0)}</strong></div>
+                            <div>Sisa Total: <strong>${formatRupiah(summary.total_remaining || 0)}</strong></div>
+                        </div>
+                    </div>
+
+                    <div class="section-card">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;margin-bottom:0.8rem">
+                            <h3 class="section-title" style="margin:0">Daftar Anggota</h3>
+                            <button type="button" class="agen-btn agen-btn-primary" id="btnAddMember" style="width:auto;padding:0.6rem 0.8rem">+ Anggota</button>
+                        </div>
+
+                        <label style="display:flex;align-items:center;gap:0.45rem;font-size:0.78rem;color:#6B7280;margin-bottom:0.8rem;cursor:pointer">
+                            <input type="checkbox" id="toggleAllMembers" ${this.showAll ? 'checked' : ''}>
+                            Tampilkan anggota nonaktif juga
+                        </label>
+
+                        <div style="margin-bottom:0.85rem">
+                            <input
+                                type="search"
+                                id="memberSearchInput"
+                                class="rp-input"
+                                placeholder="Cari nama anggota..."
+                            >
+                        </div>
+
+                        <div id="memberListWrap">
+                            ${this.renderMemberCards()}
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            document.getElementById('btnAddMember').addEventListener('click', () => this.showForm());
+            document.getElementById('toggleAllMembers').addEventListener('change', async (e) => {
+                this.showAll = e.target.checked;
+                await this.load();
+            });
+
+            const memberSearchInput = document.getElementById('memberSearchInput');
+            const memberListWrap = document.getElementById('memberListWrap');
+            if (memberSearchInput) {
+                memberSearchInput.value = this.searchQuery || '';
+            }
+            memberSearchInput?.addEventListener('input', (e) => {
+                this.searchQuery = e.target.value || '';
+                if (memberListWrap) {
+                    memberListWrap.innerHTML = this.renderMemberCards();
+                }
+            });
+        },
+
+        showForm(memberId = null) {
+            const member = memberId ? this.getMemberById(memberId) : null;
+            const isEdit = !!member;
+            const packageOptions = (this.packages || []).map(p => ({
+                value: p.id,
+                label: `${p.name} - ${formatRupiah(p.daily_payment || 0)}/hari`
+            }));
+
+            if (isEdit && packageOptions.length === 0 && Number(member?.package_id || 0) > 0) {
+                packageOptions.push({
+                    value: member.package_id,
+                    label: member.package_name || `Paket #${member.package_id}`
+                });
+            }
+
+            if (!isEdit && packageOptions.length === 0) {
+                RajaUI.warning('Belum ada paket aktif di akun Anda. Minta owner menambahkan paket terlebih dahulu.');
+                return;
+            }
+
+            const today = new Date().toISOString().slice(0, 10);
+            const requiredProfileFields = !isEdit;
+            const fields = [
+                { name: 'name', label: 'Nama Anggota', type: 'text', value: member?.name || '', required: true, placeholder: 'Masukkan nama anggota' },
+                { name: 'phone', label: 'No HP', type: 'text', value: member?.phone || '', required: requiredProfileFields, placeholder: '08xxxxxxxxxx' },
+                { name: 'region_name', label: 'Wilayah', type: 'text', value: member?.region_name || '', required: requiredProfileFields, placeholder: 'Contoh: Palu Barat' },
+                { name: 'address', label: 'Alamat', type: 'textarea', value: member?.address || '', required: requiredProfileFields, placeholder: 'Alamat lengkap anggota' },
+                {
+                    name: 'package_id',
+                    label: 'Paket Anggota',
+                    type: 'select',
+                    value: member?.package_id || '',
+                    required: true,
+                    options: packageOptions
+                }
+            ];
+
+            if (!isEdit) {
+                fields.push({
+                    name: 'start_date',
+                    label: 'Tanggal Mulai',
+                    type: 'date',
+                    value: today,
+                    required: true
+                });
+            } else {
+                fields.push({
+                    name: 'status',
+                    label: 'Status',
+                    type: 'select',
+                    value: member.status || 'active',
+                    options: [
+                        { value: 'active', label: 'Aktif' },
+                        { value: 'inactive', label: 'Nonaktif' }
+                    ]
+                });
+            }
+
+            RajaUI.formModal({
+                title: isEdit ? 'Edit Anggota' : 'Tambah Anggota',
+                submitText: isEdit ? 'Perbarui' : 'Simpan',
+                fields,
+                onSubmit: async (data, btn) => {
+                    const endpoint = isEdit ? '/members/update.php' : '/members/create.php';
+                    const selectedPackageId = parseInt(data.package_id || '0', 10);
+                    if (selectedPackageId <= 0) {
+                        RajaUI.error('Paket anggota wajib dipilih');
+                        return false;
+                    }
+                    data.package_id = selectedPackageId;
+                    if (isEdit) data.id = member.id;
+                    const result = await API.post(endpoint, data, btn);
+
+                    if (result.success) {
+                        RajaUI.toast(result.message, 'success');
+                        const activePage = (window.location.hash || '#dashboard').replace('#', '') || 'dashboard';
+                        if (AgenPages[activePage] && typeof AgenPages[activePage].load === 'function') {
+                            await AgenPages[activePage].load();
+                        } else {
+                            await this.load();
+                        }
+                    } else {
+                        RajaUI.error(result.message || 'Gagal menyimpan data anggota');
+                        return false;
+                    }
+                }
+            });
+        },
+
+        showPaymentForm(memberId) {
+            const member = this.getMemberById(memberId);
+            if (!member) {
+                RajaUI.error('Data anggota tidak ditemukan');
+                return;
+            }
+
+            if (member.status !== 'active') {
+                RajaUI.warning('Anggota nonaktif tidak bisa dicatat pembayarannya');
+                return;
+            }
+
+            const today = new Date().toISOString().slice(0, 10);
+            const modal = RajaUI.formModal({
+                title: `Catat Bayar - ${member.name}`,
+                submitText: 'Simpan Pembayaran',
+                fields: [
+                    { name: 'payment_date', label: 'Tanggal Bayar', type: 'date', value: today, required: true },
+                    { name: 'amount', label: 'Nominal Pembayaran / Hari (Rp)', type: 'number', value: member.daily_amount || 0, required: true, placeholder: '0' },
+                    { name: 'day_count', label: 'Jumlah Hari', type: 'integer', value: 1, required: true, min: 1, step: 1 },
+                    { name: 'description', label: 'Keterangan', type: 'textarea', placeholder: 'Opsional' }
+                ],
+                onSubmit: async (data, btn) => {
+                    const dayCount = parseInt(data.day_count || '1', 10);
+                    const unitAmount = parseRupiahInput(String(data.amount || 0));
+
+                    if (dayCount <= 0) {
+                        RajaUI.error('Jumlah hari minimal 1');
+                        return false;
+                    }
+                    if (unitAmount <= 0) {
+                        RajaUI.error('Nominal bayar per hari harus lebih dari 0');
+                        return false;
+                    }
+
+                    data.member_id = member.id;
+                    data.day_count = dayCount;
+                    data.amount = unitAmount;
+                    const result = await API.post('/members/pay.php', data, btn);
+                    if (result.success) {
+                        const undepositedDays = Number(result.data?.undeposited_days || 0);
+                        const undepositedAmount = Number(result.data?.undeposited_amount || 0);
+                        RajaUI.toast(
+                            `${result.message}. Input baru: ${formatRupiah(result.data?.amount || 0)}. Belum disetor ke owner: ${undepositedDays} hari (${formatRupiah(undepositedAmount)}).`,
+                            'success'
+                        );
+                        await this.load();
+                    } else {
+                        RajaUI.error(result.message || 'Gagal menyimpan pembayaran');
+                        return false;
+                    }
+                }
+            });
+
+            const dayInput = modal.element.querySelector('input[name="day_count"]');
+            const amountInput = modal.element.querySelector('input[name="amount"]');
+            const dayGroup = dayInput?.closest('.rp-form-group');
+            const dayLabel = dayGroup?.querySelector('.rp-form-label');
+
+            if (!dayInput || !amountInput || !dayGroup) return;
+
+            dayInput.setAttribute('min', '1');
+            dayInput.value = String(Math.max(1, parseInt(dayInput.value || '1', 10)));
+            dayInput.style.display = 'none';
+
+            if (dayLabel) {
+                dayLabel.style.marginBottom = '0.55rem';
+            }
+
+            const stepper = document.createElement('div');
+            stepper.style.cssText = 'display:grid;grid-template-columns:42px 1fr 42px;align-items:center;gap:0.55rem';
+            stepper.innerHTML = `
+                <button type="button" id="memberDayMinus" class="agen-btn" style="width:42px;height:42px;padding:0;background:#F3F4F6;color:#111827;font-size:1.35rem;font-weight:800;line-height:1">-</button>
+                <div id="memberDayValue" style="height:42px;border:2px solid #E5E7EB;border-radius:12px;background:#F9FAFB;display:flex;align-items:center;justify-content:center;font-size:0.95rem;font-weight:700;color:#111827">1 hari</div>
+                <button type="button" id="memberDayPlus" class="agen-btn" style="width:42px;height:42px;padding:0;background:#FEE2E2;color:#B91C1C;font-size:1.35rem;font-weight:800;line-height:1">+</button>
+            `;
+            dayGroup.appendChild(stepper);
+
+            const totalBox = document.createElement('div');
+            totalBox.style.cssText = 'margin-top:0.6rem;padding:0.75rem 0.85rem;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:12px;font-size:0.82rem;line-height:1.5;color:#14532D';
+            dayGroup.appendChild(totalBox);
+
+            const getSafeDayCount = () => {
+                const parsed = parseInt(dayInput.value || '1', 10);
+                return parsed > 0 ? parsed : 1;
+            };
+
+            const getSafeUnitAmount = () => {
+                const parsed = parseRupiahInput(amountInput.value || '0');
+                return parsed > 0 ? parsed : 0;
+            };
+
+            const renderTotal = () => {
+                const dayCount = getSafeDayCount();
+                const unitAmount = getSafeUnitAmount();
+                const totalAmount = unitAmount * dayCount;
+                dayInput.value = String(dayCount);
+                const dayValue = stepper.querySelector('#memberDayValue');
+                if (dayValue) {
+                    dayValue.textContent = `${dayCount} hari`;
+                }
+                totalBox.innerHTML = `
+                    <div>Nominal Pembayaran / Hari: <strong>${formatRupiah(unitAmount)}</strong></div>
+                    <div>Jumlah Hari: <strong>${dayCount} hari</strong></div>
+                    <div style="font-weight:800;color:#166534">Total yang Harus Dibayar: ${formatRupiah(totalAmount)}</div>
+                `;
+            };
+
+            stepper.querySelector('#memberDayMinus')?.addEventListener('click', () => {
+                dayInput.value = String(Math.max(1, getSafeDayCount() - 1));
+                renderTotal();
+            });
+            stepper.querySelector('#memberDayPlus')?.addEventListener('click', () => {
+                dayInput.value = String(getSafeDayCount() + 1);
+                renderTotal();
+            });
+
+            dayInput.addEventListener('input', renderTotal);
+            amountInput.addEventListener('input', renderTotal);
+            renderTotal();
+        },
+
+        showEditPaymentForm(memberId, paymentId, currentDayCount = 1, currentAmount = 0, isDeposited = false) {
+            if (isDeposited) {
+                RajaUI.warning('Pembayaran yang sudah masuk setoran tidak bisa diubah jumlah harinya');
+                return;
+            }
+
+            const safeDayCount = Math.max(1, parseInt(currentDayCount || 1, 10));
+            const safeTotalAmount = Number(currentAmount || 0);
+            const unitAmount = safeDayCount > 0 ? (safeTotalAmount / safeDayCount) : 0;
+
+            if (unitAmount <= 0) {
+                RajaUI.error('Nominal pembayaran per hari tidak valid');
+                return;
+            }
+
+            let dayCount = safeDayCount;
+
+            const modalRef = RajaUI.modal({
+                title: 'Ubah Hari Pembayaran',
+                icon: 'info',
+                size: 'md',
+                confirmText: 'Tutup',
+                html: `
+                    <div style="text-align:left">
+                        <div style="padding:0.72rem 0.82rem;border:1px solid #E2E8F0;border-radius:12px;background:#F8FAFC;margin-bottom:0.8rem">
+                            <div style="font-size:0.78rem;color:#64748B;margin-bottom:0.16rem">Nominal per hari</div>
+                            <div style="font-size:0.96rem;font-weight:800;color:#1D4ED8">${formatRupiah(unitAmount)}</div>
+                        </div>
+
+                        <div style="margin-bottom:0.8rem">
+                            <div style="font-size:0.8rem;font-weight:700;color:#374151;margin-bottom:0.45rem">Jumlah Hari</div>
+                            <div style="display:flex;align-items:center;justify-content:center;gap:0.8rem;border:1px solid #E5E7EB;border-radius:12px;padding:0.55rem;background:#FFFFFF">
+                                <button type="button" data-step="minus" style="width:34px;height:34px;border:none;border-radius:9px;background:#F3F4F6;color:#374151;font-size:1.25rem;line-height:1;cursor:pointer">-</button>
+                                <span id="editPayDayCount" style="min-width:70px;text-align:center;font-size:1.18rem;font-weight:900;color:#111827">${safeDayCount}</span>
+                                <button type="button" data-step="plus" style="width:34px;height:34px;border:none;border-radius:9px;background:#FEE2E2;color:#B91C1C;font-size:1.25rem;line-height:1;cursor:pointer">+</button>
+                            </div>
+                        </div>
+
+                        <div style="padding:0.8rem 0.9rem;border-radius:12px;background:linear-gradient(135deg,#EFF6FF,#F8FAFC);border:1px solid #BFDBFE;margin-bottom:0.85rem">
+                            <div style="font-size:0.76rem;color:#1E40AF;margin-bottom:0.2rem">Total pembayaran baru</div>
+                            <div id="editPayTotalAmount" style="font-size:1.22rem;font-weight:900;color:#1D4ED8">${formatRupiah(unitAmount * safeDayCount)}</div>
+                        </div>
+
+                        <button type="button" id="btnSubmitEditPayDay" class="agen-btn agen-btn-primary" style="margin-top:0">Simpan Perubahan</button>
+                    </div>
+                `
+            });
+
+            const modalEl = document.getElementById('rp-modal');
+            if (!modalEl) return;
+
+            const dayCountEl = modalEl.querySelector('#editPayDayCount');
+            const totalAmountEl = modalEl.querySelector('#editPayTotalAmount');
+            const minusBtn = modalEl.querySelector('[data-step="minus"]');
+            const plusBtn = modalEl.querySelector('[data-step="plus"]');
+            const submitBtn = modalEl.querySelector('#btnSubmitEditPayDay');
+
+            const updateView = () => {
+                const safe = Math.max(1, Math.min(365, dayCount));
+                dayCount = safe;
+                if (dayCountEl) dayCountEl.textContent = String(safe);
+                if (totalAmountEl) totalAmountEl.textContent = formatRupiah(unitAmount * safe);
+            };
+
+            if (minusBtn) {
+                minusBtn.addEventListener('click', () => {
+                    dayCount -= 1;
+                    updateView();
+                });
+            }
+            if (plusBtn) {
+                plusBtn.addEventListener('click', () => {
+                    dayCount += 1;
+                    updateView();
+                });
+            }
+
+            if (submitBtn) {
+                submitBtn.addEventListener('click', async () => {
+                    submitBtn.disabled = true;
+                    const oldText = submitBtn.textContent;
+                    submitBtn.textContent = 'Menyimpan...';
+
+                    const result = await API.post('/members/update-payment.php', {
+                        payment_id: paymentId,
+                        day_count: dayCount
+                    });
+
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = oldText;
+
+                    if (!result.success) {
+                        RajaUI.error(result.message || 'Gagal memperbarui jumlah hari');
+                        return;
+                    }
+
+                    const oldDay = Number(result.data?.old_day_count || safeDayCount);
+                    const changedDay = Number(result.data?.new_day_count || dayCount);
+                    const newAmount = Number(result.data?.new_amount || 0);
+                    RajaUI.toast(`Jumlah hari diperbarui: ${oldDay} -> ${changedDay}. Total: ${formatRupiah(newAmount)}.`, 'success');
+
+                    modalRef.close();
+                    const activePage = (window.location.hash || '#dashboard').replace('#', '') || 'dashboard';
+                    if (activePage === 'packages') {
+                        await AgenPages.packages.load();
+                    } else if (activePage === 'members') {
+                        await this.load();
+                    } else if (AgenPages[activePage] && typeof AgenPages[activePage].load === 'function') {
+                        await AgenPages[activePage].load();
+                    }
+                });
+            }
+
+            updateView();
+        },
+
+        async showHistory(memberId) {
+            const result = await API.get(`/members/payments.php?member_id=${memberId}`);
+            if (!result.success) {
+                RajaUI.error(result.message || 'Gagal memuat riwayat pembayaran');
+                return;
+            }
+
+            const member = result.data.member;
+            const payments = result.data.payments || [];
+
+            const historyHtml = payments.length
+                ? `
+                    <div style="display:grid;gap:0.65rem;max-height:380px;overflow:auto;padding-right:0.15rem">
+                        ${payments.map(p => {
+                            const depositStatus = p.is_deposited
+                                ? (p.deposit_status === 'verified' ? 'Sudah disetor (terverifikasi)' : 'Sudah disetor (menunggu verifikasi)')
+                                : 'Belum disetor ke owner';
+                            const statusBg = p.is_deposited
+                                ? (p.deposit_status === 'verified' ? '#ECFDF5' : '#FEF3C7')
+                                : '#FEF2F2';
+                            const statusBorder = p.is_deposited
+                                ? (p.deposit_status === 'verified' ? '#BBF7D0' : '#FDE68A')
+                                : '#FECACA';
+                            const statusColor = p.is_deposited
+                                ? (p.deposit_status === 'verified' ? '#166534' : '#B45309')
+                                : '#B91C1C';
+                            const canEditDayCount = !p.is_deposited;
+                            const editActionHtml = canEditDayCount
+                                ? `<button type="button" class="agen-btn" style="padding:0.7rem 0.8rem;background:#DBEAFE;color:#1D4ED8;font-size:0.86rem;font-weight:800;border-radius:14px" onclick="AgenPages.members.showEditPaymentForm(${member.id}, ${p.id}, ${p.day_count || 1}, ${Number(p.amount || 0)}, false)">Ubah Hari</button>`
+                                : '<span style="font-size:0.72rem;color:#6B7280">Hari terkunci karena sudah masuk setoran</span>';
+                            return `
+                            <div style="border:1px solid #E5E7EB;border-radius:14px;padding:0.95rem;background:#FFFFFF;box-shadow:0 1px 2px rgba(15,23,42,0.04)">
+                                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.75rem;margin-bottom:0.38rem">
+                                    <div>
+                                        <div style="font-size:1rem;font-weight:800;color:#111827">${formatDate(p.payment_date)}</div>
+                                        <div style="font-size:0.92rem;color:#6B7280">${p.day_count || 1} hari pembayaran</div>
+                                    </div>
+                                    <div style="font-size:1.05rem;font-weight:800;color:#16A34A;text-align:right">${formatRupiah(p.amount)}</div>
+                                </div>
+                                <div style="display:inline-flex;align-items:center;padding:0.32rem 0.7rem;border-radius:999px;background:${statusBg};border:1px solid ${statusBorder};font-size:0.85rem;font-weight:800;color:${statusColor};margin:0.28rem 0 0.48rem">
+                                    ${depositStatus}
+                                </div>
+                                <div style="font-size:0.95rem;color:#4B5563;line-height:1.5">
+                                    Keterangan: <strong style="color:#1F2937">${p.description || '-'}</strong>
+                                </div>
+                                <div style="margin-top:0.72rem;display:flex;justify-content:flex-end">
+                                    ${editActionHtml}
+                                </div>
+                            </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `
+                : RajaUI.emptyState('Belum ada pembayaran untuk anggota ini');
+
+            RajaUI.modal({
+                title: `Riwayat Pembayaran - ${member.name}`,
+                icon: 'info',
+                size: 'lg',
+                confirmText: 'Tutup',
+                html: `
+                    <div style="text-align:left">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;margin-bottom:0.7rem">
+                            <div style="font-size:1.12rem;font-weight:900;color:#111827">Riwayat Pembayaran</div>
+                            <div style="font-size:0.95rem;color:#6B7280">${payments.length} transaksi</div>
+                        </div>
+                        ${historyHtml}
+                    </div>
+                `
+            });
+        }
+    },
+
+    // ==========================================
+    // PACKAGES
+    // ==========================================
+    packages: {
+        members: [],
+
+        showProductsModal(packageName, productNames) {
+            const products = String(productNames || '')
+                .split(',')
+                .map((p) => p.trim())
+                .filter(Boolean);
+
+            const html = products.length > 0
+                ? `
+                    <ol style="margin:0;padding-left:1.2rem;color:#334155;font-size:0.86rem;line-height:1.65">
+                        ${products.map((product) => `<li>${product}</li>`).join('')}
+                    </ol>
+                `
+                : '<p style="margin:0;color:#6B7280;font-size:0.85rem">Produk paket belum diatur oleh admin.</p>';
+
+            RajaUI.modal({
+                title: `Produk Paket - ${packageName}`,
+                icon: 'info',
+                size: 'md',
+                confirmText: 'Tutup',
+                html: `<div style="text-align:left">${html}</div>`
+            });
+        },
+
+        showPaymentModal(memberId) {
+            const member = (this.members || []).find((m) => Number(m.id) === Number(memberId));
+            if (!member) {
+                RajaUI.error('Data anggota tidak ditemukan');
+                return;
+            }
+
+            if ((member.status || 'active') !== 'active') {
+                RajaUI.warning('Anggota nonaktif tidak bisa ditambahkan pembayaran');
+                return;
+            }
+
+            const unitAmount = Number(member.daily_amount || 0);
+            if (unitAmount <= 0) {
+                RajaUI.warning('Nominal harian anggota belum valid. Periksa data paket/anggota.');
+                return;
+            }
+
+            let dayCount = 1;
+            let paymentMethod = 'tunai';
+
+            const modalRef = RajaUI.modal({
+                title: `Tambah Pembayaran - ${member.name}`,
+                icon: 'info',
+                size: 'md',
+                confirmText: 'Tutup',
+                html: `
+                    <div style="text-align:left">
+                        <div style="padding:0.7rem 0.8rem;border:1px solid #E2E8F0;border-radius:12px;background:#F8FAFC;margin-bottom:0.8rem">
+                            <div style="font-size:0.8rem;color:#64748B;margin-bottom:0.15rem">Paket</div>
+                            <div style="font-size:0.92rem;font-weight:800;color:#111827">${member.package_name || '-'}</div>
+                            <div style="font-size:0.78rem;color:#475569;margin-top:0.3rem">Nominal / hari: <strong style="color:#1D4ED8">${formatRupiah(unitAmount)}</strong></div>
+                        </div>
+
+                        <div style="margin-bottom:0.8rem">
+                            <div style="font-size:0.8rem;font-weight:700;color:#374151;margin-bottom:0.45rem">Metode Pembayaran</div>
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.55rem">
+                                <button type="button" data-method="tunai" style="border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;border-radius:10px;padding:0.6rem 0.7rem;font-weight:800;font-size:0.82rem;cursor:pointer">Tunai</button>
+                                <button type="button" data-method="transfer" style="border:1px solid #E5E7EB;background:#FFFFFF;color:#64748B;border-radius:10px;padding:0.6rem 0.7rem;font-weight:800;font-size:0.82rem;cursor:pointer">Transfer</button>
+                            </div>
+                        </div>
+
+                        <div style="margin-bottom:0.8rem">
+                            <div style="font-size:0.8rem;font-weight:700;color:#374151;margin-bottom:0.45rem">Jumlah Hari</div>
+                            <div style="display:flex;align-items:center;justify-content:center;gap:0.8rem;border:1px solid #E5E7EB;border-radius:12px;padding:0.55rem;background:#FFFFFF">
+                                <button type="button" data-step="minus" style="width:34px;height:34px;border:none;border-radius:9px;background:#F3F4F6;color:#374151;font-size:1.25rem;line-height:1;cursor:pointer">-</button>
+                                <span id="payDayCount" style="min-width:70px;text-align:center;font-size:1.18rem;font-weight:900;color:#111827">1</span>
+                                <button type="button" data-step="plus" style="width:34px;height:34px;border:none;border-radius:9px;background:#FEE2E2;color:#B91C1C;font-size:1.25rem;line-height:1;cursor:pointer">+</button>
+                            </div>
+                        </div>
+
+                        <div style="padding:0.8rem 0.9rem;border-radius:12px;background:linear-gradient(135deg,#EFF6FF,#F8FAFC);border:1px solid #BFDBFE;margin-bottom:0.85rem">
+                            <div style="font-size:0.76rem;color:#1E40AF;margin-bottom:0.2rem">Total yang harus dibayar ke agen</div>
+                            <div id="payTotalAmount" style="font-size:1.22rem;font-weight:900;color:#1D4ED8">${formatRupiah(unitAmount)}</div>
+                            <div id="payMethodInfo" style="font-size:0.73rem;color:#475569;margin-top:0.2rem">Metode: Tunai</div>
+                        </div>
+
+                        <button type="button" id="btnSubmitQuickPay" class="agen-btn agen-btn-primary" style="margin-top:0">Simpan Pembayaran</button>
+                    </div>
+                `
+            });
+
+            const modalEl = document.getElementById('rp-modal');
+            if (!modalEl) return;
+
+            const dayCountEl = modalEl.querySelector('#payDayCount');
+            const totalAmountEl = modalEl.querySelector('#payTotalAmount');
+            const methodInfoEl = modalEl.querySelector('#payMethodInfo');
+            const submitBtn = modalEl.querySelector('#btnSubmitQuickPay');
+            const methodButtons = Array.from(modalEl.querySelectorAll('[data-method]'));
+            const minusBtn = modalEl.querySelector('[data-step="minus"]');
+            const plusBtn = modalEl.querySelector('[data-step="plus"]');
+
+            const updateView = () => {
+                const total = unitAmount * dayCount;
+                if (dayCountEl) dayCountEl.textContent = String(dayCount);
+                if (totalAmountEl) totalAmountEl.textContent = formatRupiah(total);
+                if (methodInfoEl) methodInfoEl.textContent = `Metode: ${paymentMethod === 'tunai' ? 'Tunai' : 'Transfer'}`;
+
+                methodButtons.forEach((btn) => {
+                    const isActive = btn.getAttribute('data-method') === paymentMethod;
+                    btn.style.borderColor = isActive ? '#FCA5A5' : '#E5E7EB';
+                    btn.style.background = isActive ? '#FEF2F2' : '#FFFFFF';
+                    btn.style.color = isActive ? '#B91C1C' : '#64748B';
+                });
+            };
+
+            if (minusBtn) {
+                minusBtn.addEventListener('click', () => {
+                    dayCount = Math.max(1, dayCount - 1);
+                    updateView();
+                });
+            }
+
+            if (plusBtn) {
+                plusBtn.addEventListener('click', () => {
+                    dayCount = Math.min(365, dayCount + 1);
+                    updateView();
+                });
+            }
+
+            methodButtons.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    paymentMethod = btn.getAttribute('data-method') === 'transfer' ? 'transfer' : 'tunai';
+                    updateView();
+                });
+            });
+
+            if (submitBtn) {
+                submitBtn.addEventListener('click', async () => {
+                    submitBtn.disabled = true;
+                    const oldText = submitBtn.textContent;
+                    submitBtn.textContent = 'Menyimpan...';
+
+                    const methodLabel = paymentMethod === 'tunai' ? 'Tunai' : 'Transfer';
+                    const result = await API.post('/members/pay.php', {
+                        member_id: Number(member.id),
+                        day_count: dayCount,
+                        amount: unitAmount,
+                        description: `Pembayaran ${methodLabel} (input cepat paket)`
+                    });
+
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = oldText;
+
+                    if (!result.success) {
+                        RajaUI.error(result.message || 'Gagal menyimpan pembayaran');
+                        return;
+                    }
+
+                    RajaUI.toast(result.message || 'Pembayaran berhasil disimpan', 'success');
+                    modalRef.close();
+                    this.load();
+                });
+            }
+
+            updateView();
+        },
+
+        async load() {
+            const content = document.getElementById('appContent');
+            content.innerHTML = '<div class="animate-fade-in"><p style="color:#9CA3AF;text-align:center;padding:2rem">Memuat rekap paket...</p></div>';
+
+            const [memberResult, packageResult] = await Promise.all([
+                API.get('/members/list.php?all=1'),
+                API.get('/packages/list.php?all=1')
+            ]);
+
+            if (!memberResult.success) {
+                content.innerHTML = RajaUI.emptyState('Gagal memuat rekap paket');
+                return;
+            }
+
+            const members = Array.isArray(memberResult.data?.members) ? memberResult.data.members : [];
+            const packageList = Array.isArray(packageResult.data) ? packageResult.data : [];
+            const packageProductMap = new Map(
+                packageList.map((pkg) => [Number(pkg.id), String(pkg.product_names || '')])
+            );
+
+            this.members = members;
+            const groupedPackages = {};
+            members.forEach((member) => {
+                const packageName = member.package_name || '-';
+                if (!groupedPackages[packageName]) {
+                    groupedPackages[packageName] = {
+                        packageId: Number(member.package_id || 0),
+                        members: []
+                    };
+                }
+                groupedPackages[packageName].members.push(member);
+            });
+            const packageNames = Object.keys(groupedPackages);
+
+            content.innerHTML = `
+                <div class="animate-fade-in">
+                    <div class="section-card">
+                        <h3 class="section-title">Rekap Data Paket Parcel</h3>
+                        ${packageNames.length === 0 ? RajaUI.emptyState('Belum ada data paket anggota.') : packageNames.map((packageName, idx) => `
+                            <div style="padding:0.9rem;border:1px solid #E2E8F0;border-radius:14px;background:#FFFFFF;margin-bottom:0.75rem">
+                                <div style="display:flex;align-items:center;gap:0.48rem;flex-wrap:wrap;margin-bottom:0.5rem">
+                                    <div style="font-size:0.9rem;font-weight:800;color:#111827">${String.fromCharCode(65 + idx)}. ${packageName} ${groupedPackages[packageName].members.length} orang</div>
+                                    <button type="button" class="agen-btn" style="width:auto;min-height:28px;padding:0.28rem 0.52rem;background:#EFF6FF;color:#1D4ED8;font-size:0.7rem;font-weight:800;border-radius:7px" onclick='AgenPages.packages.showProductsModal(${JSON.stringify(packageName)}, ${JSON.stringify(packageProductMap.get(Number(groupedPackages[packageName].packageId)) || '')})'>Lihat Produk</button>
+                                </div>
+                                <ol style="margin:0;padding-left:1.4rem;color:#475569;font-size:0.82rem;line-height:1.6;list-style:decimal">
+                                    ${groupedPackages[packageName].members.map((member) => `
+                                        <li style="margin-bottom:0.38rem">
+                                            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap">
+                                                <span style="font-weight:600;color:#334155">${member.name || '-'}</span>
+                                                <div style="display:flex;align-items:center;gap:0.45rem">
+                                                    <button type="button" class="agen-btn" style="width:auto;min-height:34px;padding:0.38rem 0.62rem;background:#FEE2E2;color:#B91C1C;font-size:0.73rem;font-weight:800;border-radius:9px" onclick="AgenPages.packages.showPaymentModal(${Number(member.id)})">Pembayaran..</button>
+                                                    <button type="button" class="agen-btn" style="width:auto;min-height:34px;padding:0.38rem 0.62rem;background:#EFF6FF;color:#1D4ED8;font-size:0.73rem;font-weight:800;border-radius:9px" onclick="AgenPages.members.showHistory(${Number(member.id)})">Riwayat</button>
+                                                </div>
+                                            </div>
+                                        </li>
+                                    `).join('')}
+                                </ol>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+    },
+
+    // ==========================================
+    // ACCOUNT
+    // ==========================================
+    account: {
+        async load() {
+            const content = document.getElementById('appContent');
+            content.innerHTML = '<div class="animate-fade-in"><p style="color:#9CA3AF;text-align:center;padding:2rem">Memuat...</p></div>';
+
+            const result = await API.get('/account/profile.php');
+            if (!result.success) {
+                content.innerHTML = RajaUI.emptyState('Gagal memuat profil');
+                return;
+            }
+
+            const profile = result.data;
+
+            content.innerHTML = `
+                <div class="animate-fade-in">
+                    <!-- Profile Header -->
+                    <div class="profile-header">
+                        <div class="profile-avatar" id="profileAvatarWrap" style="cursor:pointer" title="Klik untuk ubah foto">
+                            ${profile.photo ? `<img src="${profile.photo}" id="profileAvatarImg" alt="Avatar">` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`}
+                        </div>
+                        <input type="file" id="photoInput" accept="image/*" style="display:none">
+                        <p class="profile-name">${profile.name}</p>
+                        <p class="profile-role">@${profile.username} &middot; Agen</p>
+                    </div>
+
+                    <!-- Profile Info -->
+                    <div class="section-card">
+                        <h3 class="section-title">Informasi Akun</h3>
+                        <div class="agen-form-group">
+                            <label class="agen-form-label">Nama Lengkap</label>
+                            <input type="text" class="agen-form-input" id="accName" value="${profile.name}">
+                        </div>
+                        <div class="agen-form-group">
+                            <label class="agen-form-label">No HP</label>
+                            <input type="tel" class="agen-form-input" id="accPhone" value="${profile.phone || ''}">
+                        </div>
+                        <div class="agen-form-group">
+                            <label class="agen-form-label">Nama Wilayah</label>
+                            <input type="text" class="agen-form-input" id="accRegionName" value="${profile.region_name || ''}">
+                        </div>
+                        <div class="agen-form-group">
+                            <label class="agen-form-label">Alamat</label>
+                            <textarea class="agen-form-input" id="accAddress" rows="2">${profile.address || ''}</textarea>
+                        </div>
+                        <button class="agen-btn agen-btn-primary" id="btnSaveProfile">Simpan Profil</button>
+                    </div>
+
+                    <!-- Change Password -->
+                    <div class="section-card">
+                        <h3 class="section-title">Ubah Password</h3>
+                        <form id="formChangePassword">
+                            <div class="agen-form-group">
+                                <label class="agen-form-label">Password Lama</label>
+                                <input type="password" class="agen-form-input" id="accOldPass" placeholder="Password lama" required>
+                            </div>
+                            <div class="agen-form-group">
+                                <label class="agen-form-label">Password Baru</label>
+                                <input type="password" class="agen-form-input" id="accNewPass" placeholder="Minimal 6 karakter" required minlength="6">
+                            </div>
+                            <div class="agen-form-group">
+                                <label class="agen-form-label">Konfirmasi Password Baru</label>
+                                <input type="password" class="agen-form-input" id="accConfirmPass" placeholder="Ulangi password baru" required>
+                            </div>
+                            <button type="submit" class="agen-btn" style="background:linear-gradient(135deg,#F59E0B,#D97706);color:white" id="btnChangePass">Ubah Password</button>
+                        </form>
+                    </div>
+
+                    <!-- Logout -->
+                    <div class="section-card" style="text-align:center">
+                        <button class="agen-btn" style="background:#FEE2E2;color:#DC2626;font-weight:700" id="btnLogoutAgen">
+                            Keluar dari Akun
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            // Photo upload
+            document.getElementById('profileAvatarWrap').addEventListener('click', () => {
+                document.getElementById('photoInput').click();
+            });
+
+            document.getElementById('photoInput').addEventListener('change', async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                
+                RajaUI.showLoading('Mengupload foto...');
+                try {
+                    const compressed = await RajaUI.compressImage(file);
+                    const formData = new FormData();
+                    formData.append('photo', compressed);
+                    const result = await API.upload('/account/update-photo.php', formData);
+                    RajaUI.hideLoading();
+                    
+                    if (result.success) {
+                        RajaUI.toast('Foto berhasil diperbarui', 'success');
+                        const user = API.getUser();
+                        user.photo = result.data.photo;
+                        API.setUser(user);
+                        this.load();
+                        // Update header
+                        document.getElementById('headerAvatar').innerHTML = `<img src="${result.data.photo}" alt="Avatar">`;
+                    } else {
+                        RajaUI.error(result.message);
+                    }
+                } catch (err) {
+                    RajaUI.hideLoading();
+                    RajaUI.error('Gagal mengupload foto');
+                }
+            });
+
+            // Save profile
+            document.getElementById('btnSaveProfile').addEventListener('click', async function() {
+                const result = await API.post('/account/profile.php', {
+                    name: document.getElementById('accName').value,
+                    phone: document.getElementById('accPhone').value,
+                    region_name: document.getElementById('accRegionName').value,
+                    address: document.getElementById('accAddress').value
+                }, this);
+
+                if (result.success) {
+                    RajaUI.toast('Profil diperbarui', 'success');
+                    const user = API.getUser();
+                    user.name = document.getElementById('accName').value;
+                    API.setUser(user);
+                    document.getElementById('headerName').textContent = user.name;
+                } else {
+                    RajaUI.error(result.message);
+                }
+            });
+
+            // Change password
+            document.getElementById('formChangePassword').addEventListener('submit', async function(e) {
+                e.preventDefault();
+                const btn = document.getElementById('btnChangePass');
+                const result = await API.post('/account/update-password.php', {
+                    old_password: document.getElementById('accOldPass').value,
+                    new_password: document.getElementById('accNewPass').value,
+                    confirm_password: document.getElementById('accConfirmPass').value
+                }, btn);
+
+                if (result.success) {
+                    RajaUI.success(result.message);
+                    e.target.reset();
+                } else {
+                    RajaUI.error(result.message);
+                }
+            });
+
+            // Logout
+            document.getElementById('btnLogoutAgen').addEventListener('click', () => {
+                RajaUI.confirm('Yakin ingin keluar?', () => {
+                    API.logout();
+                    window.location.href = API.path('/agen/login.html');
+                });
+            });
+        }
+    }
+};
+

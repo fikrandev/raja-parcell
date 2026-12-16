@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dashboard Agen - Raja Parcel</title>
+    <meta name="description" content="Dashboard agen Raja Parcel - Kelola setoran dan paket parsel Anda">
+    <link rel="manifest" href="../manifest.php?role=agen">
+    <meta name="theme-color" content="#DC2626">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Raja Parcel">
+    <link rel="icon" href="../assets/icons/icon-192.png" type="image/png">
+    <link rel="apple-touch-icon" href="../assets/icons/icon-192.png" sizes="180x180">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <style>
+        :root {
+            --rp-red: #DC2626;
+            --rp-red-dark: #B91C1C;
+            --rp-red-soft: #FEE2E2;
+            --rp-text-main: #111827;
+            --rp-text-muted: #6B7280;
+            --rp-surface: #FFFFFF;
+            --rp-bg: #F8FAFC;
+            --app-shell-max: 1220px;
+            --app-shell-width: min(var(--app-shell-max), calc(100% - 1rem));
+        }
+
+        * { font-family: 'Inter', sans-serif; box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background:
+                radial-gradient(900px 380px at 50% -220px, rgba(220, 38, 38, 0.16), transparent 70%),
+                var(--rp-bg);
+            color: var(--rp-text-main);
+            min-height: 100vh;
+            padding-bottom: 120px;
+        }
+
+        /* ===== Header ===== */
+        .app-header {
+            background: linear-gradient(135deg, var(--rp-red), var(--rp-red-dark));
+            padding: calc(env(safe-area-inset-top, 0px) + 1rem) 1rem 1.2rem;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            border-radius: 0 0 22px 22px;
+            box-shadow: 0 12px 28px rgba(185, 28, 28, 0.25);
+        }
+        .app-header::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, rgba(255,255,255,0.15), transparent 50%);
+            border-radius: inherit;
+            pointer-events: none;
+        }
+        .header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 0 auto;
+            width: var(--app-shell-width);
+            position: relative;
+            z-index: 1;
+        }
+        .header-greeting {
+            color: rgba(255,255,255,0.7);
+            font-size: 0.82rem;
+            letter-spacing: 0.2px;
+        }
+        .header-name {
+            color: white;
+            font-size: 1.2rem;
+            font-weight: 800;
+            margin-top: 0.1rem;
+        }
+        .header-avatar {
+            width: 44px; height: 44px;
+            border-radius: 14px;
+            background: rgba(255,255,255,0.2);
+            display: flex; align-items: center; justify-content: center;
+            overflow: hidden;
+            cursor: pointer;
+            border: 1px solid rgba(255,255,255,0.3);
+            box-shadow: 0 8px 16px rgba(127, 29, 29, 0.25);
+        }
+        .header-avatar svg { width: 22px; height: 22px; color: white; }
+        .header-avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+        /* ===== Content ===== */
+        .app-content {
+            padding: 1.25rem 0 0.5rem;
+            width: var(--app-shell-width);
+            margin: 0 auto;
+        }
+
+        /* ===== Bottom Nav ===== */
+        .bottom-nav {
+            position: fixed;
+            bottom: calc(env(safe-area-inset-bottom, 0px) + 0.55rem);
+            left: 50%;
+            transform: translateX(-50%);
+            width: var(--app-shell-width);
+            background: white;
+            display: flex;
+            box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18);
+            border: 1px solid #FECACA;
+            border-radius: 22px;
+            z-index: 100;
+            padding-top: 0.4rem;
+            padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.25rem);
+            overflow: visible;
+        }
+        .home-fab {
+            position: fixed;
+            right: max(1rem, calc((100vw - var(--app-shell-max)) / 2 + 1rem));
+            bottom: calc(env(safe-area-inset-bottom, 0px) + 6.2rem);
+            width: 54px;
+            height: 54px;
+            border: none;
+            border-radius: 999px;
+            background: linear-gradient(135deg, #DC2626, #B91C1C);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 14px 28px rgba(220, 38, 38, 0.32);
+            cursor: pointer;
+            z-index: 110;
+        }
+        .bnav-item {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.28rem;
+            padding: 0.62rem 0.2rem 0.52rem;
+            cursor: pointer;
+            color: #9CA3AF;
+            font-size: 0.7rem;
+            font-weight: 600;
+            transition: all 0.2s;
+            text-decoration: none;
+            border: none;
+            background: none;
+            position: relative;
+            min-height: 62px;
+        }
+        .bnav-item svg { width: 22px; height: 22px; }
+        .bnav-item svg.icon-main { width: 26px; height: 26px; }
+        .bnav-item.feature-main {
+            margin-top: -16px;
+        }
+        .bnav-item.feature-main svg.icon-main {
+            width: 40px;
+            height: 40px;
+            padding: 7px;
+            border-radius: 999px;
+            background: linear-gradient(135deg, var(--rp-red), var(--rp-red-dark));
+            color: #FFFFFF;
+            border: 3px solid #FFFFFF;
+            box-shadow: 0 14px 26px rgba(220, 38, 38, 0.34);
+            transform: translateY(-3px);
+        }
+        .bnav-item.feature-main span {
+            font-weight: 700;
+            color: #6B7280;
+            font-size: 0.68rem;
+            letter-spacing: 0.2px;
+        }
+        .bnav-item.feature-main.active span {
+            color: var(--rp-red);
+        }
+        .bnav-item.active {
+            color: var(--rp-red);
+        }
+        .bnav-item.active::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 50%; transform: translateX(-50%);
+            width: 28px; height: 3px;
+            background: var(--rp-red);
+            border-radius: 0 0 3px 3px;
+        }
+        .bnav-item.feature-main.active::before {
+            display: none;
+        }
+        .bnav-item.feature-main:not(.active) svg.icon-main {
+            background: #FFFFFF;
+            color: var(--rp-red);
+            border-color: #FECACA;
+            box-shadow: 0 9px 18px rgba(15, 23, 42, 0.15);
+        }
+
+        /* ===== Stat Cards Agent ===== */
+        .agent-stats {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.9rem;
+            margin-bottom: 1.15rem;
+        }
+        .agent-stat-card {
+            background: var(--rp-surface);
+            border-radius: 18px;
+            padding: 1.1rem;
+            box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+            border: 1px solid #F1F5F9;
+        }
+        .agent-stat-card .stat-icon {
+            width: 40px; height: 40px;
+            border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            margin-bottom: 0.85rem;
+        }
+        .agent-stat-card .stat-icon svg { width: 19px; height: 19px; }
+        .agent-stat-card .stat-val { font-size: 1.18rem; font-weight: 800; color: #111827; margin-bottom: 0.15rem; line-height: 1.22; }
+        .agent-stat-card .stat-lbl { font-size: 0.75rem; color: #6B7280; font-weight: 600; line-height: 1.3; }
+
+        /* ===== Cards ===== */
+        .section-card {
+            background: var(--rp-surface);
+            border-radius: 18px;
+            padding: 1.15rem 1.05rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
+            border: 1px solid #F1F5F9;
+        }
+        .section-title {
+            font-size: 0.98rem;
+            font-weight: 800;
+            color: #111827;
+            margin-bottom: 0.95rem;
+            letter-spacing: 0.2px;
+        }
+
+        /* ===== Deposit Item ===== */
+        .deposit-item {
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+            padding: 0.92rem 0;
+            border-bottom: 1px solid #F1F5F9;
+        }
+        .deposit-item:last-child { border-bottom: none; }
+        .deposit-icon {
+            width: 42px; height: 42px;
+            border-radius: 13px;
+            display: flex; align-items: center; justify-content: center;
+            flex-shrink: 0;
+        }
+        .deposit-icon svg { width: 20px; height: 20px; }
+        .deposit-info { flex: 1; }
+        .deposit-info h4 { font-size: 0.89rem; font-weight: 700; color: #111827; margin: 0 0 3px; line-height: 1.3; }
+        .deposit-info p { font-size: 0.76rem; color: #64748B; margin: 0; line-height: 1.42; }
+        .deposit-amount { font-size: 0.94rem; font-weight: 800; text-align: right; line-height: 1.25; }
+
+        /* ===== Profile Section ===== */
+        .profile-header {
+            text-align: center;
+            padding: 1.65rem 0 1.15rem;
+        }
+        .profile-avatar {
+            width: 84px; height: 84px;
+            border-radius: 22px;
+            background: linear-gradient(135deg, var(--rp-red), #F59E0B);
+            margin: 0 auto 0.85rem;
+            display: flex; align-items: center; justify-content: center;
+            overflow: hidden;
+            position: relative;
+            box-shadow: 0 14px 26px rgba(220, 38, 38, 0.22);
+        }
+        .profile-avatar svg { width: 40px; height: 40px; color: white; }
+        .profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .profile-name { font-size: 1.2rem; font-weight: 800; color: #111827; margin-bottom: 0.2rem; }
+        .profile-role { font-size: 0.82rem; color: #6B7280; }
+
+        /* ===== Upload Area ===== */
+        .upload-area {
+            border: 2px dashed #D1D5DB;
+            border-radius: 12px;
+            padding: 1.5rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            position: relative;
+            background: #FAFAFA;
+        }
+        .upload-area:hover { border-color: #DC2626; background: #FEF2F2; }
+        .upload-area input { position: absolute; opacity: 0; width: 100%; height: 100%; cursor: pointer; top: 0; left: 0; }
+        .upload-preview { max-width: 200px; border-radius: 8px; margin-top: 0.5rem; display: none; }
+
+        /* ===== Form input styling ===== */
+        .agen-form-input {
+            width: 100%; padding: 0.84rem 1rem;
+            border: 2px solid #E5E7EB; border-radius: 12px;
+            font-size: 0.93rem; outline: none; background: #F9FAFB;
+            font-family: inherit; transition: all 0.3s;
+            min-height: 46px;
+        }
+        .agen-form-input:focus { border-color: var(--rp-red); background: white; box-shadow: 0 0 0 4px rgba(220,38,38,0.1); }
+        .agen-form-label { display: block; font-size: 0.83rem; font-weight: 700; color: #374151; margin-bottom: 0.4rem; }
+        .agen-form-group { margin-bottom: 1.05rem; }
+        .agen-btn {
+            width: 100%; padding: 0.9rem 1rem; border: none; border-radius: 13px;
+            font-size: 0.95rem; font-weight: 700; cursor: pointer;
+            font-family: inherit; transition: all 0.3s;
+            min-height: 48px;
+        }
+        .agen-btn-primary {
+            background: linear-gradient(135deg, var(--rp-red), var(--rp-red-dark)); color: white;
+        }
+        .agen-btn-primary:hover { box-shadow: 0 8px 22px rgba(220,38,38,0.35); transform: translateY(-1px); }
+        .agen-btn-primary:disabled { opacity: 0.7; cursor: not-allowed; }
+
+        /* ===== Deposit Page ===== */
+        .deposit-finance-card {
+            background: linear-gradient(145deg, #EFF6FF, #ECFEFF);
+            border: 1px solid #BFDBFE;
+        }
+        .deposit-finance-title {
+            margin-bottom: 0.8rem;
+            color: #1E3A8A;
+        }
+        .deposit-finance-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.6rem;
+            font-size: 0.8rem;
+            color: #1E3A8A;
+        }
+        .deposit-finance-grid strong {
+            display: block;
+            margin-top: 0.18rem;
+            font-size: 0.96rem;
+            color: #0F172A;
+            line-height: 1.28;
+        }
+        .deposit-ready-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 0.7rem;
+            margin-bottom: 0.9rem;
+        }
+        .deposit-ready-title {
+            margin: 0 0 0.2rem;
+        }
+        .deposit-ready-desc {
+            font-size: 0.76rem;
+            color: var(--rp-text-muted);
+            line-height: 1.5;
+            margin: 0;
+        }
+        .deposit-ready-action {
+            width: auto;
+            padding: 0.72rem 0.92rem;
+            font-size: 0.84rem;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .deposit-ready-summary-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.62rem;
+            margin-bottom: 0.95rem;
+        }
+        .deposit-ready-summary-item {
+            padding: 0.78rem;
+            border-radius: 14px;
+            border: 1px solid #E2E8F0;
+            background: #F8FAFC;
+        }
+        .deposit-ready-summary-item .label {
+            font-size: 0.72rem;
+            margin-bottom: 0.2rem;
+            font-weight: 600;
+            color: #64748B;
+        }
+        .deposit-ready-summary-item .value {
+            font-size: 1rem;
+            font-weight: 800;
+            line-height: 1.3;
+            color: #0F172A;
+        }
+        .deposit-ready-summary-item.blue {
+            background: #EFF6FF;
+            border-color: #BFDBFE;
+        }
+        .deposit-ready-summary-item.blue .label,
+        .deposit-ready-summary-item.blue .value {
+            color: #1E3A8A;
+        }
+        .deposit-ready-summary-item.amber {
+            background: #FFF7ED;
+            border-color: #FED7AA;
+        }
+        .deposit-ready-summary-item.amber .label,
+        .deposit-ready-summary-item.amber .value {
+            color: #9A3412;
+        }
+        .deposit-ready-summary-item.green {
+            background: #F0FDF4;
+            border-color: #BBF7D0;
+        }
+        .deposit-ready-summary-item.green .label,
+        .deposit-ready-summary-item.green .value {
+            color: #166534;
+        }
+        .deposit-ready-list {
+            display: grid;
+            gap: 0.68rem;
+        }
+        .deposit-ready-card {
+            display: block;
+            border: 1px solid #E2E8F0;
+            border-radius: 16px;
+            padding: 0.86rem;
+            background: #FFFFFF;
+            transition: all 0.2s ease;
+        }
+        .deposit-ready-card--selectable {
+            cursor: pointer;
+        }
+        .deposit-ready-card--selectable.is-selected {
+            border-color: #FCA5A5;
+            background: linear-gradient(145deg, #FFF7F7, #FFFFFF);
+            box-shadow: 0 10px 22px rgba(220, 38, 38, 0.08);
+        }
+        .deposit-ready-main {
+            display: flex;
+            gap: 0.74rem;
+            align-items: flex-start;
+        }
+        .deposit-ready-checkbox {
+            margin-top: 0.2rem;
+            width: 19px;
+            height: 19px;
+            accent-color: var(--rp-red);
+            flex-shrink: 0;
+        }
+        .deposit-ready-body {
+            min-width: 0;
+            flex: 1;
+        }
+        .deposit-ready-headline {
+            display: flex;
+            justify-content: space-between;
+            gap: 0.66rem;
+            align-items: flex-start;
+            margin-bottom: 0.5rem;
+        }
+        .deposit-ready-name-wrap {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            flex-wrap: wrap;
+            margin-bottom: 0.24rem;
+        }
+        .deposit-ready-name {
+            font-size: 0.97rem;
+            font-weight: 800;
+            color: #111827;
+            line-height: 1.3;
+        }
+        .deposit-ready-package {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.2rem 0.55rem;
+            border-radius: 999px;
+            background: #F8FAFC;
+            border: 1px solid #E2E8F0;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #475569;
+        }
+        .deposit-ready-sub {
+            font-size: 0.73rem;
+            color: #6B7280;
+        }
+        .deposit-ready-amount-wrap {
+            text-align: right;
+            flex-shrink: 0;
+        }
+        .deposit-ready-amount-label {
+            font-size: 0.68rem;
+            color: #64748B;
+            margin-bottom: 0.14rem;
+        }
+        .deposit-ready-amount {
+            font-size: 1.02rem;
+            font-weight: 900;
+            color: #1E3A8A;
+            line-height: 1.3;
+        }
+        .deposit-ready-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.38rem;
+            margin-bottom: 0.58rem;
+        }
+        .deposit-tag {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.25rem 0.55rem;
+            border-radius: 999px;
+            font-size: 0.71rem;
+            font-weight: 700;
+            border: 1px solid;
+            line-height: 1.2;
+        }
+        .deposit-tag.blue {
+            background: #EFF6FF;
+            border-color: #BFDBFE;
+            color: #1D4ED8;
+        }
+        .deposit-tag.slate {
+            background: #F8FAFC;
+            border-color: #E2E8F0;
+            color: #64748B;
+        }
+        .deposit-tag.status-active {
+            background: #ECFDF5;
+            border-color: #BBF7D0;
+            color: #166534;
+        }
+        .deposit-tag.status-inactive {
+            background: #FFF7ED;
+            border-color: #FED7AA;
+            color: #92400E;
+        }
+        .deposit-ready-foot {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.55rem;
+        }
+        .deposit-ready-foot-note {
+            font-size: 0.74rem;
+            color: #64748B;
+        }
+        .deposit-ready-state {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.25rem 0.55rem;
+            border-radius: 999px;
+            border: 1px solid #E2E8F0;
+            background: #F8FAFC;
+            color: #64748B;
+            font-size: 0.7rem;
+            font-weight: 800;
+            flex-shrink: 0;
+        }
+        .deposit-ready-state.is-selected {
+            border-color: #FECACA;
+            background: #FEE2E2;
+            color: #B91C1C;
+        }
+        .deposit-day-picker {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.7rem;
+            border: 1px solid #E2E8F0;
+            border-radius: 14px;
+            background: #F8FAFC;
+            padding: 0.6rem 0.7rem;
+            margin-bottom: 0.6rem;
+        }
+        .deposit-day-picker-left {
+            min-width: 0;
+            flex: 1;
+        }
+        .deposit-day-picker-label {
+            font-size: 0.72rem;
+            color: #475569;
+            font-weight: 700;
+            margin-bottom: 0.14rem;
+        }
+        .deposit-day-picker-sub {
+            font-size: 0.72rem;
+            color: #1D4ED8;
+            font-weight: 800;
+            line-height: 1.35;
+        }
+        .deposit-day-stepper {
+            display: inline-flex;
+            align-items: center;
+            border: 1px solid #CBD5E1;
+            border-radius: 999px;
+            background: #FFFFFF;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+        .deposit-day-btn {
+            width: 32px;
+            height: 32px;
+            border: none;
+            background: transparent;
+            color: #334155;
+            font-size: 1rem;
+            font-weight: 900;
+            cursor: pointer;
+        }
+        .deposit-day-btn:hover {
+            background: #F1F5F9;
+        }
+        .deposit-day-value {
+            min-width: 40px;
+            text-align: center;
+            font-size: 0.86rem;
+            font-weight: 900;
+            color: #0F172A;
+            padding: 0 0.25rem;
+        }
+        .deposit-history-filter {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.75rem;
+            margin-bottom: 0.85rem;
+        }
+        .deposit-history-label {
+            display: block;
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: #6B7280;
+            margin-bottom: 0.35rem;
+        }
+        .deposit-history-actions {
+            display: flex;
+            gap: 0.6rem;
+            margin-bottom: 1rem;
+        }
+        .deposit-history-list {
+            display: grid;
+            gap: 0.7rem;
+        }
+        .deposit-status-tabs {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.45rem;
+        }
+        .deposit-status-tab {
+            border: 1px solid #E2E8F0;
+            border-radius: 12px;
+            background: #F8FAFC;
+            color: #64748B;
+            padding: 0.52rem 0.5rem;
+            font-size: 0.72rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: grid;
+            gap: 0.12rem;
+            text-align: center;
+        }
+        .deposit-status-tab strong {
+            font-size: 0.85rem;
+            font-weight: 900;
+            color: #334155;
+        }
+        .deposit-status-tab.active {
+            border-color: #FCA5A5;
+            background: linear-gradient(180deg, #FFF1F1, #FFECEC);
+            color: #B91C1C;
+            box-shadow: 0 6px 18px rgba(220, 38, 38, 0.12);
+        }
+        .deposit-status-tab.active strong {
+            color: #991B1B;
+        }
+        .deposit-history-card {
+            border: 1px solid #E5E7EB;
+            border-radius: 15px;
+            background: #FFFFFF;
+            padding: 0.88rem;
+        }
+        .deposit-history-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 0.55rem;
+            margin-bottom: 0.75rem;
+        }
+        .deposit-history-title-wrap {
+            display: flex;
+            align-items: center;
+            gap: 0.52rem;
+            min-width: 0;
+        }
+        .deposit-history-icon {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .deposit-history-icon svg {
+            width: 18px;
+            height: 18px;
+        }
+        .deposit-history-icon.verified {
+            background: #DCFCE7;
+            color: #16A34A;
+        }
+        .deposit-history-icon.pending {
+            background: #FEF3C7;
+            color: #D97706;
+        }
+        .deposit-history-icon.rejected {
+            background: #FEE2E2;
+            color: #DC2626;
+        }
+        .deposit-history-package {
+            font-size: 0.84rem;
+            font-weight: 800;
+            color: #111827;
+            line-height: 1.3;
+        }
+        .deposit-history-date {
+            font-size: 0.72rem;
+            color: #64748B;
+            margin-top: 0.13rem;
+        }
+        .deposit-history-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.56rem;
+            font-size: 0.76rem;
+            color: #475569;
+        }
+        .deposit-history-item {
+            min-width: 0;
+        }
+        .deposit-history-item.full {
+            grid-column: 1 / -1;
+        }
+        .deposit-history-item span {
+            display: block;
+            margin-bottom: 0.16rem;
+            color: #64748B;
+        }
+        .deposit-history-item strong {
+            font-size: 0.85rem;
+            line-height: 1.35;
+            color: #0F172A;
+            word-break: break-word;
+        }
+        .deposit-history-item strong.verified {
+            color: #166534;
+        }
+        .deposit-history-item strong.pending {
+            color: #B45309;
+        }
+        .deposit-history-item strong.rejected {
+            color: #B91C1C;
+        }
+        .deposit-proof-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.35rem 0.55rem;
+            border-radius: 8px;
+            background: #EFF6FF;
+            color: #1D4ED8;
+            font-weight: 700;
+            font-size: 0.73rem;
+            text-decoration: none;
+            border: 1px solid #BFDBFE;
+        }
+        .deposit-loading-state {
+            color: #9CA3AF;
+            text-align: center;
+            padding: 1rem;
+            font-size: 0.85rem;
+        }
+        .deposit-composer {
+            margin-bottom: 1rem;
+            padding: 1rem;
+            border-radius: 20px;
+            background: linear-gradient(180deg, #FFFFFF, #F8FAFC);
+            border: 1px solid #E2E8F0;
+            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.05);
+        }
+        .deposit-composer-head {
+            display: grid;
+            gap: 0.8rem;
+            margin-bottom: 0.9rem;
+        }
+        .deposit-composer-main {
+            min-width: 0;
+        }
+        .deposit-composer-title-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-bottom: 0.2rem;
+        }
+        .deposit-composer-title {
+            font-size: 1rem;
+            font-weight: 900;
+            color: #111827;
+            line-height: 1.3;
+        }
+        .deposit-composer-count {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.22rem 0.55rem;
+            border-radius: 999px;
+            background: #FEF2F2;
+            border: 1px solid #FECACA;
+            font-size: 0.72rem;
+            font-weight: 800;
+            color: #B91C1C;
+        }
+        .deposit-composer-desc {
+            font-size: 0.77rem;
+            color: #64748B;
+            line-height: 1.55;
+        }
+        .deposit-composer-meta {
+            font-size: 0.74rem;
+            color: #1D4ED8;
+            font-weight: 700;
+            margin-top: 0.35rem;
+        }
+        .deposit-composer-actions {
+            display: flex;
+            gap: 0.45rem;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            width: 100%;
+        }
+        .deposit-composer-btn {
+            width: 100%;
+            padding: 0.55rem 0.8rem;
+            font-size: 0.82rem;
+            min-height: 42px;
+        }
+        .deposit-composer-btn.select-all {
+            background: linear-gradient(135deg, #FEE2E2, #FECACA);
+            color: #B91C1C;
+        }
+        .deposit-composer-btn.clear {
+            background: #F3F4F6;
+            color: #374151;
+        }
+        .deposit-composer-search {
+            margin-bottom: 0.8rem;
+        }
+        .deposit-composer-search input {
+            background: #FFFFFF;
+            border: 1px solid #D6E3F4;
+            padding: 0.78rem 0.95rem;
+            border-radius: 14px;
+        }
+        .deposit-composer-summary {
+            margin-bottom: 0.85rem;
+            padding: 0.9rem 0.95rem;
+            border-radius: 16px;
+            background: linear-gradient(135deg, #EFF6FF, #F8FBFF);
+            border: 1px solid #BFDBFE;
+            font-size: 0.8rem;
+            line-height: 1.5;
+            color: #1E3A8A;
+        }
+        .deposit-composer-summary-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 0.6rem;
+            align-items: center;
+        }
+        .deposit-composer-summary-title {
+            font-size: 0.74rem;
+            color: #1D4ED8;
+            margin-bottom: 0.22rem;
+        }
+        .deposit-composer-summary-amount {
+            font-size: 1.15rem;
+            font-weight: 900;
+            color: #1E3A8A;
+            margin-bottom: 0.2rem;
+            line-height: 1.2;
+        }
+        .deposit-composer-summary-meta {
+            font-size: 0.74rem;
+            color: #475569;
+        }
+        .deposit-composer-summary-status {
+            padding: 0.7rem 0.8rem;
+            border-radius: 14px;
+            background: #FFFFFF;
+            border: 1px solid #BFDBFE;
+        }
+        .deposit-composer-summary-status .label {
+            font-size: 0.71rem;
+            color: #64748B;
+            margin-bottom: 0.18rem;
+        }
+        .deposit-composer-summary-status .value {
+            font-size: 0.82rem;
+            font-weight: 800;
+            color: #166534;
+            margin-bottom: 0.18rem;
+        }
+        .deposit-composer-summary-status .note {
+            font-size: 0.69rem;
+            color: #64748B;
+        }
+        .deposit-composer-empty {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.65rem;
+        }
+        .deposit-composer-empty .title {
+            font-size: 0.74rem;
+            color: #92400E;
+            margin-bottom: 0.2rem;
+        }
+        .deposit-composer-empty .desc {
+            font-weight: 800;
+            color: #7C2D12;
+            line-height: 1.4;
+            font-size: 0.8rem;
+        }
+        .deposit-composer-empty .available {
+            text-align: right;
+            align-self: flex-end;
+        }
+        .deposit-composer-empty .available .label {
+            font-size: 0.7rem;
+            color: #64748B;
+        }
+        .deposit-composer-empty .available .value {
+            font-size: 0.86rem;
+            font-weight: 800;
+            color: #1E3A8A;
+        }
+        .deposit-composer-list {
+            display: grid;
+            gap: 0.7rem;
+            max-height: 320px;
+            overflow: auto;
+            padding-right: 0.15rem;
+        }
+        .deposit-method-info {
+            margin-top: 0.55rem;
+            padding: 0.75rem 0.85rem;
+            border-radius: 14px;
+            background: #F8FAFC;
+            border: 1px solid #E2E8F0;
+            font-size: 0.78rem;
+            line-height: 1.5;
+            color: #475569;
+        }
+
+        @media (min-width: 768px) {
+            body {
+                padding-bottom: 126px;
+            }
+            .app-content {
+                padding: 1.35rem 0 0.75rem;
+            }
+            .agent-stats {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+            .section-card {
+                padding: 1.25rem 1.2rem;
+            }
+            .deposit-finance-grid,
+            .deposit-ready-summary-grid,
+            .deposit-history-grid {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+            .deposit-history-item.full {
+                grid-column: span 2;
+            }
+            .deposit-history-filter {
+                grid-template-columns: repeat(2, minmax(0, 220px));
+            }
+            .deposit-ready-head {
+                align-items: center;
+            }
+            .deposit-composer-summary-grid {
+                grid-template-columns: 1.4fr 1fr;
+            }
+        }
+
+        @media (min-width: 560px) {
+            .deposit-composer-head {
+                grid-template-columns: 1fr auto;
+                align-items: start;
+            }
+            .deposit-composer-actions {
+                width: auto;
+                grid-template-columns: repeat(2, auto);
+                justify-content: end;
+            }
+            .deposit-composer-btn {
+                width: auto;
+                min-width: 110px;
+            }
+            .deposit-composer-empty {
+                flex-direction: row;
+                justify-content: space-between;
+                align-items: center;
+            }
+            .deposit-composer-empty .available {
+                align-self: auto;
+            }
+            .deposit-composer-summary-grid {
+                grid-template-columns: 1.2fr 1fr;
+            }
+        }
+
+        @media (max-width: 370px) {
+            .bnav-item span {
+                font-size: 0.64rem;
+            }
+            .bnav-item.feature-main span {
+                font-size: 0.64rem;
+            }
+            .section-card {
+                padding: 1rem 0.9rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <header class="app-header" id="appHeader">
+        <div class="header-top">
+            <div>
+                <p class="header-greeting">Selamat datang,</p>
+                <h1 class="header-name" id="headerName">Agen</h1>
+            </div>
+            <div class="header-avatar" id="headerAvatar" onclick="window.location.hash='account'">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </div>
+        </div>
+    </header>
+
+    <!-- Content -->
+    <div class="app-content" id="appContent">
+        <!-- Dynamic content loaded here -->
+    </div>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav">
+        <button class="bnav-item active" data-page="dashboard" onclick="navigateAgent('dashboard')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Home</span>
+        </button>
+        <button class="bnav-item" data-page="packages" onclick="navigateAgent('packages')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 2 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 22 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+            <span>Paket Parsel</span>
+        </button>
+        <button class="bnav-item" data-page="deposit" onclick="navigateAgent('deposit')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Setoran</span>
+        </button>
+        <button class="bnav-item" data-page="finance" onclick="navigateAgent('finance')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="5" width="19" height="14" rx="2"/><line x1="2.5" y1="10" x2="21.5" y2="10"/><circle cx="16.5" cy="14.5" r="1.5"/></svg>
+            <span>Keuangan</span>
+        </button>
+        <button class="bnav-item" data-page="account" onclick="navigateAgent('account')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span>Akun</span>
+        </button>
+    </nav>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="../assets/js/pwa.js"></script>
+    <script src="../assets/js/api.js"></script>
+    <script src="../assets/js/components.js"></script>
+    <script src="./assets/js/app.js?v=20260502-02"></script>
+</body>
+</html>
+
