@@ -93,7 +93,7 @@ window.OwnerPages.dashboard = {
                     </div>
                 </div>
 
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem">
+                <div class="dashboard-two-col">
                     <!-- Chart -->
                     <div class="data-card" style="animation-delay:0.35s">
                         <div class="data-card-header">

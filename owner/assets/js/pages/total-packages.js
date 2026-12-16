@@ -23,7 +23,7 @@ window.OwnerPages.totalPackages = {
                         </div>
                         <span id="totalPackagesSearchMeta" class="rp-search-meta"></span>
                     </div>
-                    <div id="ownerTotalPackagesWrap" style="display:grid;gap:0.9rem">
+                    <div id="ownerTotalPackagesWrap" class="rp-grid-stack">
                         <p style="color:#9CA3AF;text-align:center;padding:1.3rem">Memuat total paket...</p>
                     </div>
                 </div>
@@ -133,7 +133,7 @@ window.OwnerPages.totalPackages = {
         }).join('');
 
         wrap.innerHTML = `
-            <div style="border:1px solid #E5E7EB;border-radius:14px;background:#fff;padding:0.85rem">
+            <div class="rp-sub-card">
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.8rem;flex-wrap:wrap;margin-bottom:0.7rem">
                     <div>
                         <div style="font-size:0.9rem;font-weight:900;color:#111827">Rekap Paket per Agen</div>

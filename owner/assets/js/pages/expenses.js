@@ -418,7 +418,7 @@ window.OwnerPages.expenses = {
         const balance = Number(summary.balance || 0);
 
         summaryEl.innerHTML = `
-            <div class="stat-grid" style="grid-template-columns:repeat(4,minmax(160px,1fr));gap:0.65rem">
+            <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:0.65rem">
                 <div class="stat-card" style="padding:0.75rem 1rem;background:linear-gradient(135deg,#F8FAFC,#EEF2FF)">
                     <p class="stat-card-value" style="font-size:1.05rem;color:#334155">${formatRupiah(openingBalance)}</p>
                     <p class="stat-card-label">Saldo Awal ${periodLabel}</p>

@@ -40,7 +40,7 @@ window.OwnerPages.members = {
                         </div>
                         <span id="ownerMembersSearchMeta" class="rp-search-meta"></span>
                     </div>
-                    <div id="ownerMembersWrap" style="display:grid;gap:0.9rem">
+                    <div id="ownerMembersWrap" class="rp-grid-stack">
                         <p style="color:#9CA3AF;text-align:center;padding:1.3rem">Memuat data anggota...</p>
                     </div>
                 </div>
@@ -236,7 +236,7 @@ window.OwnerPages.members = {
             const lunasCountDisplay = Number(summary.lunas_count ?? groupTotals.lunasCount);
 
             return `
-                <div style="border:1px solid #E5E7EB;border-radius:14px;background:#fff;padding:0.85rem">
+                <div class="rp-sub-card">
                     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.8rem;flex-wrap:wrap;margin-bottom:0.7rem">
                         <div>
                             <div style="font-size:0.9rem;font-weight:900;color:#111827">${group.agent_name || '-'}</div>

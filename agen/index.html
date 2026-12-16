@@ -30,6 +30,10 @@
         }
 
         * { font-family: 'Inter', sans-serif; box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            max-width: 100%;
+            overflow-x: hidden;
+        }
         body {
             background:
                 radial-gradient(900px 380px at 50% -220px, rgba(220, 38, 38, 0.16), transparent 70%),
@@ -227,6 +231,9 @@
             margin-bottom: 1rem;
             box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
             border: 1px solid #F1F5F9;
+            min-width: 0;
+            max-width: 100%;
+            overflow: hidden;
         }
         .section-title {
             font-size: 0.98rem;
@@ -1077,7 +1084,7 @@
     <script src="../assets/js/pwa.js?v=20261216-v11"></script>
     <script src="../assets/js/api.js"></script>
     <script src="../assets/js/components.js?v=20261216-12"></script>
-    <script src="./assets/js/app.js?v=20261216-13"></script>
+    <script src="./assets/js/app.js?v=20261216-14"></script>
 </body>
 </html>
 

@@ -14,7 +14,7 @@ window.OwnerPages.settings = {
                         <h3 class="data-card-title">Informasi Usaha</h3>
                     </div>
                     <form id="formBusiness">
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem">
+                        <div class="settings-grid-2">
                             <div class="rp-form-group">
                                 <label class="rp-form-label">Nama Usaha</label>
                                 <input type="text" name="business_name" class="rp-form-input" id="settBusinessName" placeholder="Nama usaha">
@@ -32,7 +32,7 @@ window.OwnerPages.settings = {
                             <label class="rp-form-label">Deskripsi</label>
                             <textarea name="description" class="rp-form-input" id="settDescription" rows="2" placeholder="Deskripsi usaha"></textarea>
                         </div>
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem">
+                        <div class="settings-grid-2">
                             <div class="rp-form-group">
                                 <label class="rp-form-label">Logo</label>
                                 <input type="file" name="logo" class="rp-form-input" accept="image/*" id="settLogo">
@@ -57,7 +57,7 @@ window.OwnerPages.settings = {
                         <h3 class="data-card-title">Ubah Username & Password</h3>
                     </div>
                     <form id="formAccount">
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem">
+                        <div class="settings-grid-2">
                             <div class="rp-form-group">
                                 <label class="rp-form-label">Username</label>
                                 <input type="text" name="username" class="rp-form-input" id="settUsername">
@@ -71,7 +71,7 @@ window.OwnerPages.settings = {
                     </form>
 
                     <form id="formPassword">
-                        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:1rem">
+                        <div class="settings-grid-3">
                             <div class="rp-form-group">
                                 <label class="rp-form-label">Password Lama</label>
                                 <input type="password" name="old_password" class="rp-form-input" placeholder="Password lama" required>

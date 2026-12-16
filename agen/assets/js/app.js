@@ -429,7 +429,7 @@ const AgenPages = {
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                             <input type="search" id="searchHomeMembers" class="rp-search-input" placeholder="Cari nama anggota, reseller, jenis paket, atau status...">
                         </div>
-                        <div style="overflow:auto;border:1px solid #E5E7EB;border-radius:12px">
+                        <div style="width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #E5E7EB;border-radius:12px">
                             <table style="width:100%;border-collapse:collapse;min-width:1060px;font-size:0.8rem;background:#fff">
                                 <thead>
                                     <tr style="background:#F8FAFC;color:#475569;text-transform:uppercase;font-size:0.72rem;letter-spacing:0.04em">

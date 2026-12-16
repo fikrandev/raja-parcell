@@ -7,6 +7,12 @@
     box-sizing: border-box;
 }
 
+html,
+body {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
 /* ===== Sidebar ===== */
 .sidebar {
     position: fixed;
@@ -161,6 +167,9 @@
 .main-content {
     margin-left: 260px;
     min-height: 100vh;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
     transition: margin-left 0.3s ease;
 }
 
@@ -253,6 +262,8 @@
 /* ===== Page Content ===== */
 .page-content {
     padding: 1.5rem;
+    min-width: 0;
+    max-width: 100%;
 }
 
 /* ===== Stat Cards ===== */
@@ -327,7 +338,47 @@
     box-shadow: 0 1px 3px rgba(0,0,0,0.08);
     border: 1px solid #F3F4F6;
     margin-bottom: 1.5rem;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     animation: fadeIn 0.4s ease forwards;
+}
+
+.rp-grid-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    min-width: 0;
+    width: 100%;
+}
+
+.rp-sub-card {
+    border: 1px solid #E5E7EB;
+    border-radius: 14px;
+    background: #FFFFFF;
+    padding: 0.85rem;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+}
+
+.dashboard-two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+    min-width: 0;
+}
+
+.settings-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.settings-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
 }
 
 .data-card-header {
@@ -346,12 +397,18 @@
 
 /* ===== Tables ===== */
 .rp-table-wrap {
+    width: 100%;
+    max-width: 100%;
     overflow-x: auto;
+    overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
+    display: block;
+    border-radius: 10px;
 }
 
 .rp-table {
     width: 100%;
+    min-width: max-content;
     border-collapse: separate;
     border-spacing: 0;
     font-size: 0.875rem;
@@ -370,7 +427,8 @@
     background: #FAFAFA;
 }
 
-.rp-table tbody td {
+.rp-table tbody td,
+.rp-table tfoot td {
     padding: 0.75rem 1rem;
     border-bottom: 1px solid #F3F4F6;
     color: #374151;
@@ -607,5 +665,22 @@
     .filter-bar {
         flex-direction: column;
         align-items: stretch;
+    }
+
+    .dashboard-two-col,
+    .settings-grid-2,
+    .settings-grid-3 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .rp-sub-card {
+        padding: 0.7rem;
+    }
+
+    .rp-table thead th,
+    .rp-table tbody td,
+    .rp-table tfoot td {
+        padding: 0.6rem 0.65rem;
+        font-size: 0.8rem;
     }
 }
