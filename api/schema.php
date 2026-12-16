@@ -7,9 +7,11 @@
 function ensureProductPackageSchema($db) {
     // Add new columns to parcel_packages if missing.
     $columns = [
-        'daily_payment' => "ALTER TABLE parcel_packages ADD COLUMN daily_payment DECIMAL(15,2) NOT NULL DEFAULT 0 AFTER name",
+        'package_type' => "ALTER TABLE parcel_packages ADD COLUMN package_type ENUM('barang', 'uang') NOT NULL DEFAULT 'barang' AFTER name",
+        'daily_payment' => "ALTER TABLE parcel_packages ADD COLUMN daily_payment DECIMAL(15,2) NOT NULL DEFAULT 0 AFTER package_type",
         'total_days' => "ALTER TABLE parcel_packages ADD COLUMN total_days INT NOT NULL DEFAULT 0 AFTER daily_payment",
-        'safe_point' => "ALTER TABLE parcel_packages ADD COLUMN safe_point INT NOT NULL DEFAULT 70 AFTER total_days"
+        'safe_point' => "ALTER TABLE parcel_packages ADD COLUMN safe_point INT NOT NULL DEFAULT 70 AFTER total_days",
+        'incomplete_cut_percent' => "ALTER TABLE parcel_packages ADD COLUMN incomplete_cut_percent DECIMAL(5,2) NOT NULL DEFAULT 0 AFTER safe_point"
     ];
 
     $columnCheck = $db->prepare("

@@ -31,7 +31,9 @@ $stmt = $db->query("
         m.daily_amount,
         m.target_days,
         m.target_total,
+        COALESCE(pp.package_type, 'barang') AS package_type,
         COALESCE(pp.safe_point, 70) AS safe_point,
+        COALESCE(pp.incomplete_cut_percent, 0) AS incomplete_cut_percent,
         pp.name AS package_name,
         COALESCE(SUM(mp.day_count), 0) AS paid_days,
         COALESCE(SUM(CASE WHEN mp.deposit_id IS NOT NULL THEN mp.day_count ELSE 0 END), 0) AS deposited_days,
@@ -43,7 +45,7 @@ $stmt = $db->query("
     LEFT JOIN parcel_packages pp ON pp.id = m.package_id
     LEFT JOIN member_payments mp ON mp.member_id = m.id
     GROUP BY
-        m.id, m.agent_id, m.name, m.region_name, m.status, m.daily_amount, m.target_days, m.target_total, pp.name, pp.safe_point
+        m.id, m.agent_id, m.name, m.region_name, m.status, m.daily_amount, m.target_days, m.target_total, pp.name, pp.package_type, pp.safe_point, pp.incomplete_cut_percent
     ORDER BY LOWER(TRIM(u.name)) ASC, u.name ASC, LOWER(TRIM(m.name)) ASC, m.name ASC, m.id ASC
 ");
 $rows = $stmt->fetchAll();
@@ -71,22 +73,38 @@ foreach ($rows as $row) {
     $totalPaid = floatval($row['total_paid']);
     $depositedAmount = floatval($row['deposited_amount']);
     $remainingAsset = max(0, $totalPaid - $depositedAmount);
+    $packageType = ($row['package_type'] ?? 'barang') === 'uang' ? 'uang' : 'barang';
+    $cutPercent = $packageType === 'uang' ? floatval($row['incomplete_cut_percent'] ?? 0) : 0.0;
     $dailyAmount = floatval($row['daily_amount'] ?? 0);
     $safePoint = intval($row['safe_point'] ?? 70);
     $targetDays = intval($row['target_days'] ?? 0);
     $paidDays = intval($row['paid_days'] ?? 0);
     $isLunas = $targetDays > 0 && $paidDays >= $targetDays;
-    $isSafe = $paidDays >= $safePoint;
-    $safeExtraDays = (!$isLunas && $isSafe) ? max(0, $paidDays - $safePoint) : 0;
-    $safeExtraAmount = (!$isLunas && $isSafe && $dailyAmount > 0)
-        ? round($safeExtraDays * $dailyAmount, 2)
-        : 0.0;
+    $isSafe = $packageType === 'uang' ? $isLunas : ($paidDays >= $safePoint);
+    $safeExtraDays = 0;
+    $safeExtraAmount = 0.0;
+    $cutAmount = 0.0;
+
+    if ($packageType === 'uang') {
+        if (!$isLunas && $totalPaid > 0) {
+            $cutAmount = round($totalPaid * ($cutPercent / 100), 2);
+            $safeExtraAmount = max(0, round($totalPaid - $cutAmount, 2));
+        }
+    } else {
+        $safeExtraDays = (!$isLunas && $isSafe) ? max(0, $paidDays - $safePoint) : 0;
+        $safeExtraAmount = (!$isLunas && $isSafe && $dailyAmount > 0)
+            ? round($safeExtraDays * $dailyAmount, 2)
+            : 0.0;
+    }
 
     $member = [
         'member_id' => intval($row['id']),
         'name' => $row['name'],
         'region_name' => $row['region_name'] ?: '-',
         'package_name' => $row['package_name'] ?: '-',
+        'package_type' => $packageType,
+        'incomplete_cut_percent' => $cutPercent,
+        'cut_amount' => $cutAmount,
         'daily_amount' => $dailyAmount,
         'safe_point' => $safePoint,
         'target_days' => $targetDays,

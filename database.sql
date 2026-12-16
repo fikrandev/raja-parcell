@@ -56,9 +56,11 @@ INSERT INTO users (name, phone, address, username, password, role, status) VALUE
 CREATE TABLE IF NOT EXISTS parcel_packages (
     id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
+    package_type ENUM('barang', 'uang') NOT NULL DEFAULT 'barang',
     daily_payment DECIMAL(15, 2) NOT NULL DEFAULT 0,
     total_days INT NOT NULL DEFAULT 0,
     safe_point INT NOT NULL DEFAULT 70,
+    incomplete_cut_percent DECIMAL(5, 2) NOT NULL DEFAULT 0,
     price DECIMAL(15, 2) NOT NULL DEFAULT 0,
     description TEXT,
     status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',

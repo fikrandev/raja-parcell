@@ -33,16 +33,17 @@ window.OwnerPages.packages = {
                                 <tr>
                                     <th>No</th>
                                     <th>Nama Paket</th>
+                                    <th>Jenis</th>
                                     <th>Pembayaran/Hari</th>
                                     <th>Jumlah Hari</th>
-                                    <th>Titik Aman</th>
+                                    <th>Titik Aman / Potongan</th>
                                     <th>Total</th>
                                     <th>Barang Paket</th>
                                     <th>Status</th>
                                     <th>Aksi</th>
                                 </tr>
                             </thead>
-                            <tbody id="packagesBody"><tr><td colspan="9" style="text-align:center;color:#9CA3AF;padding:2rem">Memuat...</td></tr></tbody>
+                            <tbody id="packagesBody"><tr><td colspan="10" style="text-align:center;color:#9CA3AF;padding:2rem">Memuat...</td></tr></tbody>
                         </table>
                     </div>
                 </div>
@@ -70,7 +71,7 @@ window.OwnerPages.packages = {
 
         if (!result.success) {
             this.packages = [];
-            tbody.innerHTML = `<tr><td colspan="9">${RajaUI.emptyState('Gagal memuat paket parsel')}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="10">${RajaUI.emptyState('Gagal memuat paket parsel')}</td></tr>`;
             return;
         }
 
@@ -85,7 +86,7 @@ window.OwnerPages.packages = {
 
         if (!this.packages.length) {
             if (metaEl) metaEl.textContent = '';
-            tbody.innerHTML = `<tr><td colspan="9">${RajaUI.emptyState('Belum ada paket parsel')}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="10">${RajaUI.emptyState('Belum ada paket parsel')}</td></tr>`;
             return;
         }
 
@@ -93,7 +94,8 @@ window.OwnerPages.packages = {
         const filtered = keyword
             ? this.packages.filter((pkg) => {
                 const statusText = pkg.status === 'active' ? 'aktif' : 'nonaktif';
-                const haystack = [pkg.name, pkg.product_names, pkg.description, statusText]
+                const typeText = pkg.package_type === 'uang' ? 'paket uang' : 'paket barang';
+                const haystack = [pkg.name, typeText, pkg.product_names, pkg.description, statusText]
                     .filter(Boolean).join(' ').toLowerCase();
                 return haystack.includes(keyword);
             })
@@ -106,19 +108,29 @@ window.OwnerPages.packages = {
         }
 
         if (!filtered.length) {
-            tbody.innerHTML = `<tr><td colspan="9">${RajaUI.emptyState('Paket tidak ditemukan untuk kata kunci tersebut')}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="10">${RajaUI.emptyState('Paket tidak ditemukan untuk kata kunci tersebut')}</td></tr>`;
             return;
         }
 
-        tbody.innerHTML = filtered.map((pkg, i) => `
+        tbody.innerHTML = filtered.map((pkg, i) => {
+            const isUang = pkg.package_type === 'uang';
+            const cutPct = Number(pkg.incomplete_cut_percent || 0);
+            const typeBadge = isUang
+                ? '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.55rem;border-radius:999px;background:#FEF3C7;border:1px solid #FDE68A;color:#92400E;font-size:0.72rem;font-weight:800">Paket Uang</span>'
+                : '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.55rem;border-radius:999px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1D4ED8;font-size:0.72rem;font-weight:800">Paket Barang</span>';
+            const ruleCell = isUang
+                ? `<span style="font-weight:800;color:#B45309">Potongan ${cutPct}%</span><div style="font-size:0.7rem;color:#64748B">Jika tidak tuntas</div>`
+                : `${pkg.safe_point || 70} hari`;
+            return `
             <tr>
                 <td>${i + 1}</td>
                 <td style="font-weight:600">${pkg.name}</td>
+                <td>${typeBadge}</td>
                 <td>${formatRupiah(pkg.daily_payment || 0)}</td>
                 <td>${pkg.total_days || 0} hari</td>
-                <td>${pkg.safe_point || 70} hari</td>
+                <td>${ruleCell}</td>
                 <td style="font-weight:700;color:#16A34A">${formatRupiah(pkg.price)}</td>
-                <td style="max-width:220px;white-space:normal">${pkg.product_names || '-'}</td>
+                <td style="max-width:220px;white-space:normal">${isUang ? '<span style="color:#9CA3AF">Tabungan Uang</span>' : (pkg.product_names || '-')}</td>
                 <td>${RajaUI.statusBadge(pkg.status)}</td>
                 <td>
                     <button class="btn-icon" onclick="OwnerPages.packages.showForm(${JSON.stringify(pkg).replace(/"/g, '&quot;')})">
@@ -129,7 +141,8 @@ window.OwnerPages.packages = {
                     </button>
                 </td>
             </tr>
-        `).join('');
+        `;
+        }).join('');
     },
 
     parseProductIds(value) {
@@ -147,11 +160,7 @@ window.OwnerPages.packages = {
             await this.fetchProducts();
         }
 
-        if (!this.productsCache.length) {
-            RajaUI.warning('Belum ada produk referensi. Tambahkan dulu di menu Referensi Produk.');
-            return;
-        }
-
+        const initialPackageType = pkg?.package_type === 'uang' ? 'uang' : 'barang';
         const selectedProductIds = this.parseProductIds(pkg?.product_ids);
         const activeProducts = this.productsCache.filter(p => p.status === 'active');
         const selectedInactiveProducts = this.productsCache.filter(p => p.status !== 'active' && selectedProductIds.includes(parseInt(p.id, 10)));
@@ -165,12 +174,24 @@ window.OwnerPages.packages = {
             submitText: isEdit ? 'Perbarui' : 'Simpan',
             size: 'lg',
             fields: [
-                { name: 'name', label: 'Nama Paket', type: 'text', value: pkg?.name, required: true, placeholder: 'Contoh: Paket Parcel Lebaran' },
+                { name: 'name', label: 'Nama Paket', type: 'text', value: pkg?.name, required: true, placeholder: 'Contoh: Paket Parcel Lebaran / Paket Uang 5.000' },
+                {
+                    name: 'package_type',
+                    label: 'Jenis Paket',
+                    type: 'select',
+                    value: initialPackageType,
+                    required: true,
+                    options: [
+                        { value: 'barang', label: 'Paket Barang / Parsel' },
+                        { value: 'uang', label: 'Paket Uang (Potongan jika tidak tuntas)' }
+                    ]
+                },
                 { name: 'daily_payment', label: 'Jumlah Pembayaran per Hari', type: 'number', value: pkg?.daily_payment, required: true, placeholder: 'Rp 0' },
-                { name: 'total_days', label: 'Jumlah Hari', type: 'integer', value: pkg?.total_days || '', required: true, placeholder: 'Contoh: 30' },
-                { name: 'safe_point', label: 'Titik Aman (hari)', type: 'integer', value: pkg?.safe_point || 70, required: true, placeholder: 'Contoh: 70', min: 1, step: 1 },
+                { name: 'total_days', label: 'Jumlah Hari', type: 'integer', value: pkg?.total_days || '', required: true, placeholder: 'Contoh: 308' },
+                { name: 'safe_point', label: 'Titik Aman (hari)', type: 'integer', value: pkg?.safe_point || 70, required: initialPackageType === 'barang', placeholder: 'Contoh: 110', min: 0, step: 1 },
+                { name: 'incomplete_cut_percent', label: 'Potongan Jika Tidak Tuntas (%)', type: 'integer', value: pkg?.package_type === 'uang' ? (pkg?.incomplete_cut_percent ?? 10) : 10, required: initialPackageType === 'uang', placeholder: 'Contoh: 10', min: 0, step: '0.5' },
                 { name: 'total_preview', label: 'Total (Hari x Pembayaran Harian)', type: 'text', value: pkg?.price ? formatRupiah(pkg.price) : 'Rp 0', readonly: true, placeholder: 'Rp 0' },
-                { name: 'product_ids', label: 'Barang dalam Paket', type: 'checkboxes', required: true, value: selectedProductIds, options: productOptions },
+                { name: 'product_ids', label: 'Barang dalam Paket', type: 'checkboxes', required: false, value: selectedProductIds, options: productOptions },
                 { name: 'description', label: 'Keterangan (Opsional)', type: 'textarea', value: pkg?.description, placeholder: 'Catatan tambahan paket...' },
                 ...(isEdit ? [{
                     name: 'status',
@@ -184,19 +205,22 @@ window.OwnerPages.packages = {
                 }] : [])
             ],
             onSubmit: async (data, btn) => {
+                const packageType = data.package_type === 'uang' ? 'uang' : 'barang';
                 const productIds = Array.isArray(data.product_ids) ? data.product_ids : (data.product_ids ? [data.product_ids] : []);
-                if (!productIds.length) {
-                    RajaUI.error('Pilih minimal 1 barang untuk paket');
+                if (packageType === 'barang' && !productIds.length) {
+                    RajaUI.error('Pilih minimal 1 barang untuk Paket Barang (atau ubah jenis ke Paket Uang)');
                     return false;
                 }
 
                 const payload = {
                     name: data.name,
+                    package_type: packageType,
                     daily_payment: parseRupiahInput(String(data.daily_payment || 0)),
                     total_days: parseInt(data.total_days || '0', 10),
-                    safe_point: parseInt(data.safe_point || '70', 10),
+                    safe_point: packageType === 'uang' ? 0 : parseInt(data.safe_point || '70', 10),
+                    incomplete_cut_percent: packageType === 'uang' ? parseFloat(String(data.incomplete_cut_percent ?? '10')) : 0,
                     description: data.description || '',
-                    product_ids: productIds.map(v => parseInt(v, 10)).filter(v => v > 0)
+                    product_ids: packageType === 'uang' ? [] : productIds.map(v => parseInt(v, 10)).filter(v => v > 0)
                 };
 
                 if (payload.daily_payment <= 0) {
@@ -209,14 +233,21 @@ window.OwnerPages.packages = {
                     return false;
                 }
 
-                if (payload.safe_point <= 0) {
-                    RajaUI.error('Titik aman harus lebih dari 0');
-                    return false;
-                }
+                if (packageType === 'uang') {
+                    if (Number.isNaN(payload.incomplete_cut_percent) || payload.incomplete_cut_percent < 0 || payload.incomplete_cut_percent > 100) {
+                        RajaUI.error('Potongan paket uang harus antara 0% sampai 100%');
+                        return false;
+                    }
+                } else {
+                    if (payload.safe_point <= 0) {
+                        RajaUI.error('Titik aman harus lebih dari 0');
+                        return false;
+                    }
 
-                if (payload.safe_point > payload.total_days) {
-                    RajaUI.error('Titik aman tidak boleh melebihi jumlah hari');
-                    return false;
+                    if (payload.safe_point > payload.total_days) {
+                        RajaUI.error('Titik aman tidak boleh melebihi jumlah hari');
+                        return false;
+                    }
                 }
 
                 if (isEdit) {
@@ -237,9 +268,28 @@ window.OwnerPages.packages = {
         });
 
         const modalRoot = modal.element;
+        const typeSelect = modalRoot.querySelector('select[name="package_type"]');
         const dailyInput = modalRoot.querySelector('input[name="daily_payment"]');
         const daysInput = modalRoot.querySelector('input[name="total_days"]');
         const totalInput = modalRoot.querySelector('input[name="total_preview"]');
+        const safePointInput = modalRoot.querySelector('input[name="safe_point"]');
+        const cutInput = modalRoot.querySelector('input[name="incomplete_cut_percent"]');
+        const safePointGroup = safePointInput?.closest('.rp-form-group');
+        const cutGroup = cutInput?.closest('.rp-form-group');
+        const productsGroup = modalRoot.querySelector('.rp-checkbox-grid')?.closest('.rp-form-group');
+
+        if (cutInput) {
+            cutInput.setAttribute('max', '100');
+        }
+
+        const syncPackageTypeFields = () => {
+            const isUang = (typeSelect?.value || 'barang') === 'uang';
+            if (safePointGroup) safePointGroup.style.display = isUang ? 'none' : 'block';
+            if (safePointInput) safePointInput.required = !isUang;
+            if (cutGroup) cutGroup.style.display = isUang ? 'block' : 'none';
+            if (cutInput) cutInput.required = isUang;
+            if (productsGroup) productsGroup.style.display = isUang ? 'none' : 'block';
+        };
 
         const updateTotal = () => {
             const dailyValue = parseRupiahInput(dailyInput?.value || '0');
@@ -250,6 +300,10 @@ window.OwnerPages.packages = {
             }
         };
 
+        if (typeSelect) {
+            typeSelect.addEventListener('change', syncPackageTypeFields);
+            syncPackageTypeFields();
+        }
         if (dailyInput) {
             dailyInput.addEventListener('input', updateTotal);
             dailyInput.addEventListener('blur', updateTotal);

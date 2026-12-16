@@ -96,11 +96,14 @@ window.OwnerPages.members = {
             const matchedMembers = agentMatched
                 ? allMembers
                 : allMembers.filter((m) => {
+                    const isUang = m.package_type === 'uang';
                     const paidDays = Number(m.paid_days || 0);
                     const targetDays = Number(m.target_days || 0);
                     const safePoint = Number(m.safe_point || 70);
                     const isLunas = targetDays > 0 && paidDays >= targetDays;
-                    const safeLabel = isLunas ? 'lunas' : (paidDays >= safePoint ? 'titik aman' : 'belum aman');
+                    const safeLabel = isLunas
+                        ? 'lunas'
+                        : (isUang ? `paket uang potongan ${m.incomplete_cut_percent || 0}%` : (paidDays >= safePoint ? 'titik aman' : 'belum aman'));
                     const haystack = [m.name, m.region_name, m.package_name, safeLabel]
                         .filter(Boolean).join(' ').toLowerCase();
                     return haystack.includes(keyword);
@@ -109,20 +112,25 @@ window.OwnerPages.members = {
             if (!matchedMembers.length) return null;
 
             const recalcSummary = matchedMembers.reduce((acc, m) => {
+                const isUang = m.package_type === 'uang';
                 const paidDays = Number(m.paid_days || 0);
                 const targetDays = Number(m.target_days || 0);
                 const safePoint = Number(m.safe_point || 70);
                 const dailyAmount = Number(m.daily_amount || 0);
+                const totalPaid = Number(m.total_must_deposit || 0);
+                const cutPct = Number(m.incomplete_cut_percent || 0);
                 const isLunas = typeof m.is_lunas === 'boolean' ? m.is_lunas : (targetDays > 0 && paidDays >= targetDays);
-                const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (paidDays >= safePoint);
-                const safeExtraDays = (!isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
-                const safeExtraAmount = (!isLunas && isSafe)
-                    ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount))
-                    : 0;
+                const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (isUang ? isLunas : (paidDays >= safePoint));
+                const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
+                const safeExtraAmount = isLunas
+                    ? 0
+                    : (isUang
+                        ? Number(m.safe_extra_amount ?? Math.max(0, totalPaid - (totalPaid * cutPct / 100)))
+                        : (isSafe ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount)) : 0));
 
                 acc.member_count += 1;
                 if (isLunas) acc.lunas_count += 1;
-                acc.total_paid += Number(m.total_must_deposit || 0);
+                acc.total_paid += totalPaid;
                 acc.total_deposited += Number(m.total_deposited || 0);
                 acc.total_assets += Number(m.remaining_asset || 0);
                 acc.total_safe_extra += safeExtraAmount;
@@ -159,28 +167,42 @@ window.OwnerPages.members = {
 
             const rows = members.length
                 ? members.map((m, index) => {
+                    const isUang = m.package_type === 'uang';
                     const paidDays = Number(m.paid_days || 0);
                     const targetDays = Number(m.target_days || 0);
                     const safePoint = Number(m.safe_point || 70);
                     const dailyAmount = Number(m.daily_amount || 0);
+                    const totalPaid = Number(m.total_must_deposit || 0);
+                    const cutPct = Number(m.incomplete_cut_percent || 0);
                     const isLunas = typeof m.is_lunas === 'boolean' ? m.is_lunas : (targetDays > 0 && paidDays >= targetDays);
-                    const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (paidDays >= safePoint);
-                    const safeExtraDays = (!isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
-                    const safeExtraAmount = (!isLunas && isSafe)
-                        ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount))
+                    const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (isUang ? isLunas : (paidDays >= safePoint));
+                    const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
+                    const cutAmount = (isUang && !isLunas && totalPaid > 0)
+                        ? Number(m.cut_amount ?? Math.round((totalPaid * cutPct / 100) * 100) / 100)
                         : 0;
+                    const safeExtraAmount = isLunas
+                        ? 0
+                        : (isUang
+                            ? Number(m.safe_extra_amount ?? Math.max(0, totalPaid - cutAmount))
+                            : (isSafe ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount)) : 0));
 
                     const safeMoneyHtml = isLunas
                         ? lunasBadgeHtml
-                        : (isSafe
-                            ? (safeExtraDays > 0
-                                ? `<div style="font-weight:800;color:#166534">${formatRupiah(safeExtraAmount)}</div><div style="font-size:0.71rem;color:#64748B">${safeExtraDays} nomer &times; ${formatRupiah(dailyAmount)}</div>`
-                                : '<div style="font-weight:700;color:#475569">Rp 0</div><div style="font-size:0.71rem;color:#9CA3AF">Pas titik aman</div>')
-                            : `<span style="color:#9CA3AF">-</span><div style="font-size:0.71rem;color:#9CA3AF">${paidDays}/${safePoint} hari</div>`);
+                        : (isUang
+                            ? (totalPaid > 0
+                                ? `<div style="font-weight:800;color:#166534">${formatRupiah(safeExtraAmount)}</div><div style="font-size:0.71rem;color:#B45309">Potongan ${cutPct}% (-${formatRupiah(cutAmount)})</div>`
+                                : '<span style="color:#9CA3AF">-</span>')
+                            : (isSafe
+                                ? (safeExtraDays > 0
+                                    ? `<div style="font-weight:800;color:#166534">${formatRupiah(safeExtraAmount)}</div><div style="font-size:0.71rem;color:#64748B">${safeExtraDays} nomer &times; ${formatRupiah(dailyAmount)}</div>`
+                                    : '<div style="font-weight:700;color:#475569">Rp 0</div><div style="font-size:0.71rem;color:#9CA3AF">Pas titik aman</div>')
+                                : `<span style="color:#9CA3AF">-</span><div style="font-size:0.71rem;color:#9CA3AF">${paidDays}/${safePoint} hari</div>`));
 
                     const statusBadgeHtml = isLunas
                         ? lunasBadgeHtml
-                        : `<span style="display:inline-flex;align-items:center;padding:0.22rem 0.55rem;border-radius:999px;background:${isSafe ? '#ECFDF5' : '#FEF2F2'};border:1px solid ${isSafe ? '#BBF7D0' : '#FECACA'};color:${isSafe ? '#166534' : '#B91C1C'};font-size:0.72rem;font-weight:800">${isSafe ? 'Titik Aman' : 'Belum Aman'}</span>`;
+                        : (isUang
+                            ? `<span style="display:inline-flex;align-items:center;padding:0.22rem 0.55rem;border-radius:999px;background:#FEF3C7;border:1px solid #FDE68A;color:#92400E;font-size:0.72rem;font-weight:800">Potongan ${cutPct}%</span>`
+                            : `<span style="display:inline-flex;align-items:center;padding:0.22rem 0.55rem;border-radius:999px;background:${isSafe ? '#ECFDF5' : '#FEF2F2'};border:1px solid ${isSafe ? '#BBF7D0' : '#FECACA'};color:${isSafe ? '#166534' : '#B91C1C'};font-size:0.72rem;font-weight:800">${isSafe ? 'Titik Aman' : 'Belum Aman'}</span>`);
 
                     return `
                     <tr>
@@ -212,19 +234,24 @@ window.OwnerPages.members = {
                 : `<tr><td colspan="11" style="text-align:center;color:#9CA3AF;padding:1rem">Belum ada anggota</td></tr>`;
 
             const groupTotals = members.reduce((acc, m) => {
+                const isUang = m.package_type === 'uang';
                 const paidDays = Number(m.paid_days || 0);
                 const targetDays = Number(m.target_days || 0);
                 const safePoint = Number(m.safe_point || 70);
                 const dailyAmount = Number(m.daily_amount || 0);
+                const totalPaid = Number(m.total_must_deposit || 0);
+                const cutPct = Number(m.incomplete_cut_percent || 0);
                 const isLunas = typeof m.is_lunas === 'boolean' ? m.is_lunas : (targetDays > 0 && paidDays >= targetDays);
-                const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (paidDays >= safePoint);
-                const safeExtraDays = (!isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
-                const safeExtraAmount = (!isLunas && isSafe)
-                    ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount))
-                    : 0;
+                const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (isUang ? isLunas : (paidDays >= safePoint));
+                const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
+                const safeExtraAmount = isLunas
+                    ? 0
+                    : (isUang
+                        ? Number(m.safe_extra_amount ?? Math.max(0, totalPaid - (totalPaid * cutPct / 100)))
+                        : (isSafe ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount)) : 0));
 
                 acc.totalPackage += Number(m.total_package || 0);
-                acc.totalMustDeposit += Number(m.total_must_deposit || 0);
+                acc.totalMustDeposit += totalPaid;
                 acc.totalDeposited += Number(m.total_deposited || 0);
                 acc.totalAssets += Number(m.remaining_asset || 0);
                 acc.totalSafeExtra += safeExtraAmount;
@@ -346,19 +373,24 @@ window.OwnerPages.members = {
         const pagesHtml = groupsToPrint.map((group, groupIdx) => {
             const members = Array.isArray(group.members) ? group.members : [];
             const totals = members.reduce((acc, m) => {
+                const isUang = m.package_type === 'uang';
                 const paidDays = Number(m.paid_days || 0);
                 const targetDays = Number(m.target_days || 0);
                 const safePoint = Number(m.safe_point || 70);
                 const dailyAmount = Number(m.daily_amount || 0);
+                const totalPaid = Number(m.total_must_deposit || 0);
+                const cutPct = Number(m.incomplete_cut_percent || 0);
                 const isLunas = typeof m.is_lunas === 'boolean' ? m.is_lunas : (targetDays > 0 && paidDays >= targetDays);
-                const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (paidDays >= safePoint);
-                const safeExtraDays = (!isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
-                const safeExtraAmount = (!isLunas && isSafe)
-                    ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount))
-                    : 0;
+                const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (isUang ? isLunas : (paidDays >= safePoint));
+                const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
+                const safeExtraAmount = isLunas
+                    ? 0
+                    : (isUang
+                        ? Number(m.safe_extra_amount ?? Math.max(0, totalPaid - (totalPaid * cutPct / 100)))
+                        : (isSafe ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount)) : 0));
 
                 acc.totalPackage += Number(m.total_package || 0);
-                acc.totalMustDeposit += Number(m.total_must_deposit || 0);
+                acc.totalMustDeposit += totalPaid;
                 acc.totalDeposited += Number(m.total_deposited || 0);
                 acc.totalRemaining += Number(m.remaining_asset || 0);
                 acc.totalSafeExtra += safeExtraAmount;
@@ -375,30 +407,44 @@ window.OwnerPages.members = {
 
             const rowsHtml = members.length
                 ? members.map((m, idx) => {
+                    const isUang = m.package_type === 'uang';
                     const paidDays = Number(m.paid_days || 0);
                     const targetDays = Number(m.target_days || 0);
                     const safePoint = Number(m.safe_point || 70);
                     const dailyAmount = Number(m.daily_amount || 0);
+                    const totalPaid = Number(m.total_must_deposit || 0);
+                    const cutPct = Number(m.incomplete_cut_percent || 0);
                     const isLunas = typeof m.is_lunas === 'boolean' ? m.is_lunas : (targetDays > 0 && paidDays >= targetDays);
-                    const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (paidDays >= safePoint);
-                    const safeExtraDays = (!isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
-                    const safeExtraAmount = (!isLunas && isSafe)
-                        ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount))
+                    const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (isUang ? isLunas : (paidDays >= safePoint));
+                    const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
+                    const cutAmount = (isUang && !isLunas && totalPaid > 0)
+                        ? Number(m.cut_amount ?? Math.round((totalPaid * cutPct / 100) * 100) / 100)
                         : 0;
+                    const safeExtraAmount = isLunas
+                        ? 0
+                        : (isUang
+                            ? Number(m.safe_extra_amount ?? Math.max(0, totalPaid - cutAmount))
+                            : (isSafe ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount)) : 0));
 
                     const safeMoneyCell = isLunas
                         ? '<span class="badge badge-lunas">&#10003; Lunas</span>'
-                        : (isSafe
-                            ? (safeExtraDays > 0
-                                ? `<div class="bold green">${formatRupiah(safeExtraAmount)}</div><div class="sub">${safeExtraDays} nomer &times; ${formatRupiah(dailyAmount)}</div>`
-                                : '<div class="bold">Rp 0</div><div class="sub">Pas titik aman</div>')
-                            : `<span class="muted">-</span><div class="sub">${paidDays}/${safePoint} hari</div>`);
+                        : (isUang
+                            ? (totalPaid > 0
+                                ? `<div class="bold green">${formatRupiah(safeExtraAmount)}</div><div class="sub">Potongan ${cutPct}% (-${formatRupiah(cutAmount)})</div>`
+                                : '<span class="muted">-</span>')
+                            : (isSafe
+                                ? (safeExtraDays > 0
+                                    ? `<div class="bold green">${formatRupiah(safeExtraAmount)}</div><div class="sub">${safeExtraDays} nomer &times; ${formatRupiah(dailyAmount)}</div>`
+                                    : '<div class="bold">Rp 0</div><div class="sub">Pas titik aman</div>')
+                                : `<span class="muted">-</span><div class="sub">${paidDays}/${safePoint} hari</div>`));
 
                     const statusCell = isLunas
                         ? '<span class="badge badge-lunas">&#10003; Lunas</span>'
-                        : (isSafe
-                            ? '<span class="badge badge-safe">Titik Aman</span>'
-                            : '<span class="badge badge-danger">Belum Aman</span>');
+                        : (isUang
+                            ? `<span class="badge badge-uang">Potongan ${cutPct}%</span>`
+                            : (isSafe
+                                ? '<span class="badge badge-safe">Titik Aman</span>'
+                                : '<span class="badge badge-danger">Belum Aman</span>'));
 
                     return `
                         <tr>
@@ -525,6 +571,7 @@ window.OwnerPages.members = {
     .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
     .badge-lunas { background: #16A34A; color: #FFFFFF; }
     .badge-safe { background: #ECFDF5; color: #166534; border: 1px solid #BBF7D0; }
+    .badge-uang { background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; }
     .badge-danger { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
 </style>
 </head>

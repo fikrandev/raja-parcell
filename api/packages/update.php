@@ -21,9 +21,15 @@ $db = getDB();
 ensureProductPackageSchema($db);
 
 $packageId = intval($input['id']);
+$packageType = trim((string) ($input['package_type'] ?? 'barang'));
+if (!in_array($packageType, ['barang', 'uang'], true)) {
+    jsonResponse(['success' => false, 'message' => 'Jenis paket tidak valid'], 400);
+}
+
 $dailyPayment = floatval($input['daily_payment']);
 $totalDays = intval($input['total_days']);
-$safePoint = intval($input['safe_point'] ?? 70);
+$safePoint = $packageType === 'uang' ? intval($input['safe_point'] ?? 0) : intval($input['safe_point'] ?? 70);
+$incompleteCutPercent = $packageType === 'uang' ? floatval($input['incomplete_cut_percent'] ?? 10) : 0.0;
 $status = $input['status'] ?? 'active';
 
 if ($dailyPayment <= 0) {
@@ -34,12 +40,19 @@ if ($totalDays <= 0) {
     jsonResponse(['success' => false, 'message' => 'Jumlah hari harus lebih dari 0'], 400);
 }
 
-if ($safePoint <= 0) {
-    jsonResponse(['success' => false, 'message' => 'Titik aman harus lebih dari 0'], 400);
-}
-
-if ($safePoint > $totalDays) {
-    jsonResponse(['success' => false, 'message' => 'Titik aman tidak boleh melebihi jumlah hari'], 400);
+if ($packageType === 'uang') {
+    if ($incompleteCutPercent < 0 || $incompleteCutPercent > 100) {
+        jsonResponse(['success' => false, 'message' => 'Persentase potongan paket uang harus antara 0% sampai 100%'], 400);
+    }
+    if ($safePoint < 0) $safePoint = 0;
+    if ($safePoint > $totalDays) $safePoint = $totalDays;
+} else {
+    if ($safePoint <= 0) {
+        jsonResponse(['success' => false, 'message' => 'Titik aman harus lebih dari 0'], 400);
+    }
+    if ($safePoint > $totalDays) {
+        jsonResponse(['success' => false, 'message' => 'Titik aman tidak boleh melebihi jumlah hari'], 400);
+    }
 }
 
 if (!in_array($status, ['active', 'inactive'])) {
@@ -53,17 +66,24 @@ if (!is_array($productIds)) {
 $productIds = array_values(array_unique(array_map('intval', $productIds)));
 $productIds = array_filter($productIds, fn($id) => $id > 0);
 
-if (count($productIds) === 0) {
-    jsonResponse(['success' => false, 'message' => 'Pilih minimal 1 barang untuk paket'], 400);
-}
+$validProducts = [];
+if ($packageType === 'barang') {
+    if (count($productIds) === 0) {
+        jsonResponse(['success' => false, 'message' => 'Pilih minimal 1 barang untuk paket barang'], 400);
+    }
+    $placeholders = implode(',', array_fill(0, count($productIds), '?'));
+    $stmt = $db->prepare("SELECT id FROM reference_products WHERE id IN ($placeholders) AND status = 'active'");
+    $stmt->execute($productIds);
+    $validProducts = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
-$placeholders = implode(',', array_fill(0, count($productIds), '?'));
-$stmt = $db->prepare("SELECT id FROM reference_products WHERE id IN ($placeholders) AND status = 'active'");
-$stmt->execute($productIds);
-$validProducts = $stmt->fetchAll(PDO::FETCH_COLUMN);
-
-if (count($validProducts) !== count($productIds)) {
-    jsonResponse(['success' => false, 'message' => 'Data barang paket tidak valid'], 400);
+    if (count($validProducts) !== count($productIds)) {
+        jsonResponse(['success' => false, 'message' => 'Data barang paket tidak valid'], 400);
+    }
+} elseif (count($productIds) > 0) {
+    $placeholders = implode(',', array_fill(0, count($productIds), '?'));
+    $stmt = $db->prepare("SELECT id FROM reference_products WHERE id IN ($placeholders) AND status = 'active'");
+    $stmt->execute($productIds);
+    $validProducts = $stmt->fetchAll(PDO::FETCH_COLUMN);
 }
 
 $total = $dailyPayment * $totalDays;
@@ -71,12 +91,14 @@ $total = $dailyPayment * $totalDays;
 try {
     $db->beginTransaction();
 
-    $stmt = $db->prepare("UPDATE parcel_packages SET name = ?, daily_payment = ?, total_days = ?, safe_point = ?, price = ?, description = ?, status = ? WHERE id = ?");
+    $stmt = $db->prepare("UPDATE parcel_packages SET name = ?, package_type = ?, daily_payment = ?, total_days = ?, safe_point = ?, incomplete_cut_percent = ?, price = ?, description = ?, status = ? WHERE id = ?");
     $stmt->execute([
         trim($input['name']),
+        $packageType,
         $dailyPayment,
         $totalDays,
         $safePoint,
+        round($incompleteCutPercent, 2),
         $total,
         trim($input['description'] ?? ''),
         $status,
@@ -95,9 +117,11 @@ try {
     $stmt = $db->prepare("DELETE FROM package_products WHERE package_id = ?");
     $stmt->execute([$packageId]);
 
-    $stmt = $db->prepare("INSERT INTO package_products (package_id, product_id) VALUES (?, ?)");
-    foreach ($validProducts as $productId) {
-        $stmt->execute([$packageId, intval($productId)]);
+    if (!empty($validProducts)) {
+        $stmt = $db->prepare("INSERT INTO package_products (package_id, product_id) VALUES (?, ?)");
+        foreach ($validProducts as $productId) {
+            $stmt->execute([$packageId, intval($productId)]);
+        }
     }
 
     $db->commit();

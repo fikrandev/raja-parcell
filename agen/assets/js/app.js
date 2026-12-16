@@ -272,8 +272,12 @@ const AgenPages = {
                     const paidDays = Number(member.paid_days || 0);
                     const targetDays = Number(member.target_days || 0);
                     const safePoint = Number(member.package_safe_point || 70);
+                    const isUang = (member.package_type || 'barang') === 'uang';
+                    const cutPct = Number(member.package_cut_percent || 0);
                     const isLunas = targetDays > 0 && paidDays >= targetDays;
-                    const safeText = isLunas ? 'lunas' : (paidDays >= safePoint ? 'aman' : 'belum aman');
+                    const safeText = isLunas
+                        ? 'lunas'
+                        : (isUang ? `paket uang potongan ${cutPct}%` : (paidDays >= safePoint ? 'aman' : 'belum aman'));
                     const haystack = [member.name, member.reseller_name, member.package_name, member.phone, safeText]
                         .filter(Boolean).join(' ').toLowerCase();
                     return haystack.includes(keyword);
@@ -300,17 +304,25 @@ const AgenPages = {
 
             tbody.innerHTML = filtered.map((member, index) => {
                 const targetTotal = Number(member.target_total || 0);
-                const remainingAmount = Number(member.remaining_amount || Math.max(0, targetTotal - Number(member.total_paid || 0)));
+                const totalPaid = Number(member.total_paid || 0);
+                const remainingAmount = Number(member.remaining_amount || Math.max(0, targetTotal - totalPaid));
                 const paidDays = Number(member.paid_days || 0);
                 const targetDays = Number(member.target_days || 0);
                 const safePoint = Number(member.package_safe_point || 70);
                 const dailyAmount = Number(member.daily_amount || 0);
+                const isUang = (member.package_type || 'barang') === 'uang';
+                const cutPct = Number(member.package_cut_percent || 0);
                 const isLunas = typeof member.is_lunas === 'boolean' ? member.is_lunas : (targetDays > 0 && paidDays >= targetDays);
-                const isSafe = typeof member.is_safe === 'boolean' ? member.is_safe : (paidDays >= safePoint);
-                const safeExtraDays = (!isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
-                const safeExtraAmount = (!isLunas && isSafe)
-                    ? Number(member.safe_extra_amount ?? (safeExtraDays * dailyAmount))
+                const isSafe = typeof member.is_safe === 'boolean' ? member.is_safe : (isUang ? totalPaid > 0 : paidDays >= safePoint);
+                const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
+                const cutAmount = (isUang && !isLunas && totalPaid > 0)
+                    ? Number(member.cut_amount ?? Math.round((totalPaid * cutPct / 100) * 100) / 100)
                     : 0;
+                const safeExtraAmount = isLunas
+                    ? 0
+                    : (isUang
+                        ? (totalPaid > 0 ? Number(member.safe_extra_amount ?? Math.max(0, totalPaid - cutAmount)) : 0)
+                        : (isSafe ? Number(member.safe_extra_amount ?? (safeExtraDays * dailyAmount)) : 0));
 
                 sumTargetTotal += targetTotal;
                 sumRemaining += remainingAmount;
@@ -322,17 +334,26 @@ const AgenPages = {
 
                 const safeMoneyCell = isLunas
                     ? lunasBadge
-                    : (isSafe
-                        ? (safeExtraDays > 0
-                            ? `<div style="font-weight:800;color:#166534">${formatRupiah(safeExtraAmount)}</div><div style="font-size:0.69rem;color:#64748B">${safeExtraDays} nomer &times; ${formatRupiah(dailyAmount)}</div>`
-                            : '<div style="font-weight:700;color:#475569">Rp 0</div><div style="font-size:0.69rem;color:#9CA3AF">Pas titik aman</div>')
-                        : '<span style="color:#9CA3AF">-</span>');
+                    : (isUang
+                        ? (totalPaid > 0
+                            ? `<div style="font-weight:800;color:#166534">${formatRupiah(safeExtraAmount)}</div><div style="font-size:0.69rem;color:#B45309">Potongan ${cutPct}% (-${formatRupiah(cutAmount)})</div>`
+                            : '<span style="color:#9CA3AF">-</span>')
+                        : (isSafe
+                            ? (safeExtraDays > 0
+                                ? `<div style="font-weight:800;color:#166534">${formatRupiah(safeExtraAmount)}</div><div style="font-size:0.69rem;color:#64748B">${safeExtraDays} nomer &times; ${formatRupiah(dailyAmount)}</div>`
+                                : '<div style="font-weight:700;color:#475569">Rp 0</div><div style="font-size:0.69rem;color:#9CA3AF">Pas titik aman</div>')
+                            : '<span style="color:#9CA3AF">-</span>'));
 
                 const safeStatusBadge = isLunas
                     ? lunasBadge
-                    : (isSafe
-                        ? '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#ECFDF5;border:1px solid #BBF7D0;color:#166534;font-size:0.7rem;font-weight:800">Aman</span>'
-                        : '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;font-size:0.7rem;font-weight:800">Belum Aman</span>');
+                    : (isUang
+                        ? `<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#FEF3C7;border:1px solid #FDE68A;color:#92400E;font-size:0.7rem;font-weight:800">Potongan ${cutPct}%</span>`
+                        : (isSafe
+                            ? '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#ECFDF5;border:1px solid #BBF7D0;color:#166534;font-size:0.7rem;font-weight:800">Aman</span>'
+                            : '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;font-size:0.7rem;font-weight:800">Belum Aman</span>'));
+                const progressText = isUang
+                    ? `${paidDays}/${targetDays} hari (pot. ${cutPct}%)`
+                    : `${paidDays}/${targetDays} hari (aman: ${safePoint})`;
                 const resellerText = String(member.reseller_name || '').trim();
                 const resellerBadge = resellerText
                     ? `<span style="display:inline-flex;align-items:center;padding:0.2rem 0.55rem;border-radius:999px;background:#EEF2FF;border:1px solid #C7D2FE;color:#3730A3;font-size:0.71rem;font-weight:700">${resellerText}</span>`
@@ -343,7 +364,7 @@ const AgenPages = {
                         <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#111827">${member.name || '-'}</td>
                         <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">${resellerBadge}</td>
                         <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">${member.package_name || '-'}</td>
-                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;color:#1E3A8A;font-weight:700">${paidDays}/${targetDays} hari (aman: ${safePoint})</td>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;color:#1E3A8A;font-weight:700">${progressText}</td>
                         <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">${safeMoneyCell}</td>
                         <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#1E3A8A">${formatRupiah(targetTotal)}</td>
                         <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#B91C1C">${formatRupiah(remainingAmount)}</td>

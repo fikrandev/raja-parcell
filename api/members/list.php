@@ -41,9 +41,11 @@ $stmt = $db->prepare("
         m.status,
         m.created_at,
         pp.name AS package_name,
+        COALESCE(pp.package_type, 'barang') AS package_type,
         pp.daily_payment AS package_daily_payment,
         pp.total_days AS package_total_days,
         pp.safe_point AS package_safe_point,
+        COALESCE(pp.incomplete_cut_percent, 0) AS package_cut_percent,
         pp.price AS package_price,
         COALESCE(SUM(mp.day_count), 0) AS paid_days,
         COALESCE(SUM(mp.amount), 0) AS total_paid,
@@ -59,7 +61,7 @@ $stmt = $db->prepare("
     GROUP BY
         m.id, m.agent_id, m.package_id, m.name, m.reseller_name, m.phone, m.region_name, m.address,
         m.daily_amount, m.target_days, m.target_total, m.start_date, m.status, m.created_at,
-        pp.name, pp.daily_payment, pp.total_days, pp.safe_point, pp.price
+        pp.name, pp.package_type, pp.daily_payment, pp.total_days, pp.safe_point, pp.incomplete_cut_percent, pp.price
     ORDER BY LOWER(TRIM(m.name)) ASC, m.name ASC, m.id ASC
 ");
 $stmt->execute([$user['id']]);
@@ -102,14 +104,30 @@ foreach ($members as &$member) {
     $remainingDays = $targetDays > 0 ? max(0, $targetDays - $paidDays) : 0;
     $percentage = $targetTotal > 0 ? round(($totalPaid / $targetTotal) * 100, 1) : 0;
 
+    $packageType = ($member['package_type'] ?? 'barang') === 'uang' ? 'uang' : 'barang';
+    $cutPercent = $packageType === 'uang' ? floatval($member['package_cut_percent'] ?? 0) : 0.0;
     $safePoint = intval($member['package_safe_point'] ?? 70);
     $isLunas = $targetDays > 0 && $paidDays >= $targetDays;
-    $isSafe = $paidDays >= $safePoint;
-    $safeExtraDays = (!$isLunas && $isSafe) ? max(0, $paidDays - $safePoint) : 0;
-    $safeExtraAmount = (!$isLunas && $isSafe && $dailyAmount > 0)
-        ? round($safeExtraDays * $dailyAmount, 2)
-        : 0.0;
+    $isSafe = $packageType === 'uang' ? $isLunas : ($paidDays >= $safePoint);
+    $safeExtraDays = 0;
+    $safeExtraAmount = 0.0;
+    $cutAmount = 0.0;
 
+    if ($packageType === 'uang') {
+        if (!$isLunas && $totalPaid > 0) {
+            $cutAmount = round($totalPaid * ($cutPercent / 100), 2);
+            $safeExtraAmount = max(0, round($totalPaid - $cutAmount, 2));
+        }
+    } else {
+        $safeExtraDays = (!$isLunas && $isSafe) ? max(0, $paidDays - $safePoint) : 0;
+        $safeExtraAmount = (!$isLunas && $isSafe && $dailyAmount > 0)
+            ? round($safeExtraDays * $dailyAmount, 2)
+            : 0.0;
+    }
+
+    $member['package_type'] = $packageType;
+    $member['package_cut_percent'] = $cutPercent;
+    $member['cut_amount'] = $cutAmount;
     $member['daily_amount'] = $dailyAmount;
     $member['target_days'] = $targetDays;
     $member['package_safe_point'] = $safePoint;
