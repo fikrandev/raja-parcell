@@ -58,9 +58,11 @@ foreach ($rows as $row) {
             'agent_status' => $row['agent_status'],
             'summary' => [
                 'member_count' => 0,
+                'lunas_count' => 0,
                 'total_paid' => 0.0,
                 'total_deposited' => 0.0,
-                'total_assets' => 0.0
+                'total_assets' => 0.0,
+                'total_safe_extra' => 0.0
             ],
             'members' => []
         ];
@@ -104,15 +106,20 @@ foreach ($rows as $row) {
 
     $grouped[$agentId]['members'][] = $member;
     $grouped[$agentId]['summary']['member_count'] += 1;
+    if ($isLunas) {
+        $grouped[$agentId]['summary']['lunas_count'] += 1;
+    }
     $grouped[$agentId]['summary']['total_paid'] += $totalPaid;
     $grouped[$agentId]['summary']['total_deposited'] += $depositedAmount;
     $grouped[$agentId]['summary']['total_assets'] += $remainingAsset;
+    $grouped[$agentId]['summary']['total_safe_extra'] += $safeExtraAmount;
 }
 
 $data = array_values(array_map(function ($item) {
     $item['summary']['total_paid'] = round($item['summary']['total_paid'], 2);
     $item['summary']['total_deposited'] = round($item['summary']['total_deposited'], 2);
     $item['summary']['total_assets'] = round($item['summary']['total_assets'], 2);
+    $item['summary']['total_safe_extra'] = round($item['summary']['total_safe_extra'], 2);
     return $item;
 }, $grouped));
 

@@ -5,7 +5,7 @@
  * - Cache-first for other static assets
  */
 
-const CACHE_NAME = 'raja-parcel-v11';
+const CACHE_NAME = 'raja-parcel-v12';
 const scopeUrl = new URL(self.registration.scope);
 const BASE_PATH = scopeUrl.pathname === '/' ? '' : scopeUrl.pathname.replace(/\/$/, '');
 const appPath = (path = '/') => `${BASE_PATH}${String(path || '/').startsWith('/') ? path : `/${path}`}`;
