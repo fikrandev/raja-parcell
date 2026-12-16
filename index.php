@@ -13,7 +13,7 @@ header('Pragma: no-cache');
 header('Expires: 0');
 
 $sync = rp_run_auto_migrate(false);
-$releaseVersion = $sync['version'] ?? (defined('APP_RELEASE_VERSION') ? APP_RELEASE_VERSION : '20261216-v11');
+$releaseVersion = $sync['version'] ?? (defined('APP_LATEST_RELEASE_VERSION') ? APP_LATEST_RELEASE_VERSION : (defined('APP_RELEASE_VERSION') ? APP_RELEASE_VERSION : '20261216-v15'));
 
 $htmlPath = __DIR__ . '/index.html';
 $html = is_file($htmlPath) ? file_get_contents($htmlPath) : '';

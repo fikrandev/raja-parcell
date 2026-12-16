@@ -6,6 +6,7 @@
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/../config/release.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/webpush.php';
 
@@ -34,7 +35,9 @@ function rp_clear_server_cache(): bool {
 }
 
 function rp_run_auto_migrate(bool $force = false): array {
-    $targetVersion = defined('APP_RELEASE_VERSION') ? APP_RELEASE_VERSION : '20261216-v11';
+    $targetVersion = defined('APP_LATEST_RELEASE_VERSION')
+        ? APP_LATEST_RELEASE_VERSION
+        : (defined('APP_RELEASE_VERSION') ? APP_RELEASE_VERSION : '20261216-v15');
     $result = [
         'version' => $targetVersion,
         'migrated' => false,

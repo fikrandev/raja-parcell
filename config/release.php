@@ -1,9 +1,12 @@
 <?php
 /**
  * Release Version Definition
- * Separated from config/app.php so server-specific config overrides
- * do not conflict with release bumps during git pull.
+ * Kept separate from config/app.php so server-specific edits in config/app.php
+ * never conflict during git pull.
  */
+if (!defined('APP_LATEST_RELEASE_VERSION')) {
+    define('APP_LATEST_RELEASE_VERSION', '20261216-v15');
+}
 if (!defined('APP_RELEASE_VERSION')) {
-    define('APP_RELEASE_VERSION', '20261216-v15');
+    define('APP_RELEASE_VERSION', APP_LATEST_RELEASE_VERSION);
 }
