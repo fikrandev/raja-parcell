@@ -83,17 +83,91 @@
         }
     }
 
+    async function clearStaleCachesAndSyncSW(serverVersion) {
+        if (!serverVersion) return;
+        const storageKey = 'rp_app_version';
+        const reloadGuardKey = 'rp_reloaded_version';
+        const prevVersion = localStorage.getItem(storageKey);
+
+        if (prevVersion === serverVersion) {
+            return;
+        }
+
+        // Delete all old Cache Storage entries while preserving Web Push registration
+        if ('caches' in window) {
+            try {
+                const keys = await caches.keys();
+                await Promise.all(keys.map((key) => caches.delete(key)));
+            } catch (error) {
+                console.warn('Auto cache clear failed:', error);
+            }
+        }
+
+        // Force Service Worker to fetch latest sw.js and activate immediately
+        if ('serviceWorker' in navigator) {
+            try {
+                const regs = await navigator.serviceWorker.getRegistrations();
+                for (const reg of regs) {
+                    await reg.update().catch(() => {});
+                    if (reg.waiting) {
+                        reg.waiting.postMessage('SKIP_WAITING');
+                    }
+                }
+            } catch (error) {
+                console.warn('SW auto update failed:', error);
+            }
+        }
+
+        localStorage.setItem(storageKey, serverVersion);
+
+        // Reload once cleanly if upgrading from an older cached version
+        if (prevVersion && sessionStorage.getItem(reloadGuardKey) !== serverVersion) {
+            sessionStorage.setItem(reloadGuardKey, serverVersion);
+            window.location.reload();
+        }
+    }
+
+    async function autoSyncAppRelease() {
+        try {
+            let serverVersion = typeof window.__RP_RELEASE_VERSION__ === 'string'
+                ? window.__RP_RELEASE_VERSION__
+                : '';
+
+            if (!serverVersion) {
+                const response = await fetch(appPath('/api/system/auto-sync.php'), {
+                    credentials: 'same-origin',
+                    cache: 'no-store'
+                });
+                if (response.ok) {
+                    const result = await response.json();
+                    serverVersion = result?.data?.version || '';
+                }
+            }
+
+            if (serverVersion) {
+                await clearStaleCachesAndSyncSW(serverVersion);
+            }
+        } catch (error) {
+            // Non-fatal when offline
+        }
+    }
+
     function registerServiceWorker() {
         if (!('serviceWorker' in navigator)) return;
         window.addEventListener('load', function () {
-            navigator.serviceWorker.register(appPath('/sw.js'), { scope: appPath('/') })
-                .catch(function (error) {
-                    console.warn('SW register failed:', error);
-                });
+            navigator.serviceWorker.register(appPath('/sw.js'), {
+                scope: appPath('/'),
+                updateViaCache: 'none'
+            }).then(function (reg) {
+                reg.update().catch(function () {});
+            }).catch(function (error) {
+                console.warn('SW register failed:', error);
+            });
         });
     }
 
     const APP_BASE = detectAppBase();
+    autoSyncAppRelease();
     registerServiceWorker();
     syncFaviconFromSettings();
 })();

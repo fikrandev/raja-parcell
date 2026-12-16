@@ -19,7 +19,7 @@ $rows = $stmt->fetchAll();
 $settings = [];
 foreach ($rows as $row) {
     $key = $row['setting_key'];
-    if (strpos($key, 'vapid_') === 0) {
+    if (strpos($key, 'vapid_') === 0 || $key === 'app_schema_version') {
         continue;
     }
     $value = $row['setting_value'];

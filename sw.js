@@ -91,6 +91,12 @@ self.addEventListener('activate', (event) => {
     self.clients.claim();
 });
 
+self.addEventListener('message', (event) => {
+    if (event.data === 'SKIP_WAITING') {
+        self.skipWaiting();
+    }
+});
+
 // Fetch
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
@@ -103,8 +109,21 @@ self.addEventListener('fetch', (event) => {
         pathname.startsWith(appPath('/owner/assets/js/pages/')) ||
         pathname === appPath('/assets/js/api.js') ||
         pathname === appPath('/assets/js/components.js') ||
+        pathname === appPath('/assets/js/pwa.js') ||
         pathname.endsWith('.css')
     );
+
+    // Always hit network directly without caching for auto-sync
+    if (pathname === appPath('/api/system/auto-sync.php')) {
+        event.respondWith(
+            fetch(new Request(event.request, { cache: 'no-store' })).catch(() =>
+                new Response(JSON.stringify({ success: false, message: 'Anda sedang offline' }), {
+                    headers: { 'Content-Type': 'application/json' }
+                })
+            )
+        );
+        return;
+    }
 
     // Network-first for API calls
     if (pathname.startsWith(appPath('/api/'))) {
