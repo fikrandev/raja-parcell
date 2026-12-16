@@ -28,6 +28,7 @@ $stmt = $db->query("
         m.name,
         m.region_name,
         m.status,
+        m.daily_amount,
         m.target_days,
         m.target_total,
         COALESCE(pp.safe_point, 70) AS safe_point,
@@ -42,8 +43,8 @@ $stmt = $db->query("
     LEFT JOIN parcel_packages pp ON pp.id = m.package_id
     LEFT JOIN member_payments mp ON mp.member_id = m.id
     GROUP BY
-        m.id, m.agent_id, m.name, m.region_name, m.status, m.target_days, m.target_total, pp.name, pp.safe_point
-    ORDER BY u.name ASC, m.created_at DESC
+        m.id, m.agent_id, m.name, m.region_name, m.status, m.daily_amount, m.target_days, m.target_total, pp.name, pp.safe_point
+    ORDER BY LOWER(TRIM(u.name)) ASC, u.name ASC, LOWER(TRIM(m.name)) ASC, m.name ASC, m.id ASC
 ");
 $rows = $stmt->fetchAll();
 
@@ -68,15 +69,30 @@ foreach ($rows as $row) {
     $totalPaid = floatval($row['total_paid']);
     $depositedAmount = floatval($row['deposited_amount']);
     $remainingAsset = max(0, $totalPaid - $depositedAmount);
+    $dailyAmount = floatval($row['daily_amount'] ?? 0);
+    $safePoint = intval($row['safe_point'] ?? 70);
+    $targetDays = intval($row['target_days'] ?? 0);
+    $paidDays = intval($row['paid_days'] ?? 0);
+    $isLunas = $targetDays > 0 && $paidDays >= $targetDays;
+    $isSafe = $paidDays >= $safePoint;
+    $safeExtraDays = (!$isLunas && $isSafe) ? max(0, $paidDays - $safePoint) : 0;
+    $safeExtraAmount = (!$isLunas && $isSafe && $dailyAmount > 0)
+        ? round($safeExtraDays * $dailyAmount, 2)
+        : 0.0;
 
     $member = [
         'member_id' => intval($row['id']),
         'name' => $row['name'],
         'region_name' => $row['region_name'] ?: '-',
         'package_name' => $row['package_name'] ?: '-',
-        'safe_point' => intval($row['safe_point'] ?? 70),
-        'target_days' => intval($row['target_days'] ?? 0),
-        'paid_days' => intval($row['paid_days'] ?? 0),
+        'daily_amount' => $dailyAmount,
+        'safe_point' => $safePoint,
+        'target_days' => $targetDays,
+        'paid_days' => $paidDays,
+        'is_lunas' => $isLunas,
+        'is_safe' => $isSafe,
+        'safe_extra_days' => $safeExtraDays,
+        'safe_extra_amount' => $safeExtraAmount,
         'deposited_days' => intval($row['deposited_days'] ?? 0),
         'total_package' => floatval($row['target_total']),
         'total_must_deposit' => $totalPaid,

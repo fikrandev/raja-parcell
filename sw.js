@@ -5,7 +5,7 @@
  * - Cache-first for other static assets
  */
 
-const CACHE_NAME = 'raja-parcel-v9';
+const CACHE_NAME = 'raja-parcel-v11';
 const scopeUrl = new URL(self.registration.scope);
 const BASE_PATH = scopeUrl.pathname === '/' ? '' : scopeUrl.pathname.replace(/\/$/, '');
 const appPath = (path = '/') => `${BASE_PATH}${String(path || '/').startsWith('/') ? path : `/${path}`}`;
@@ -136,18 +136,52 @@ self.addEventListener('fetch', (event) => {
     );
 });
 
+self.addEventListener('push', (event) => {
+    let payload = {};
+    if (event.data) {
+        try {
+            payload = event.data.json();
+        } catch (err) {
+            payload = { body: event.data.text() };
+        }
+    }
+
+    const title = payload.title || 'Raja Parcel';
+    const options = {
+        body: payload.body || 'Ada pembaruan baru di Raja Parcel.',
+        icon: payload.icon || appPath('/assets/icons/icon-192.png'),
+        badge: payload.badge || appPath('/assets/icons/icon-192.png'),
+        tag: payload.tag || 'raja-parcel-push',
+        renotify: true,
+        requireInteraction: !!payload.requireInteraction,
+        vibrate: [200, 100, 200],
+        data: {
+            url: payload.url || appPath('/')
+        }
+    };
+
+    event.waitUntil(self.registration.showNotification(title, options));
+});
+
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
 
-    const targetUrl = event.notification?.data?.url || appPath('/');
+    const rawUrl = event.notification?.data?.url || appPath('/');
+    const targetUrl = new URL(rawUrl, self.location.origin).href;
 
     event.waitUntil(
-        clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+        clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
             for (const client of clientList) {
-                const clientPath = new URL(client.url).pathname;
-                if (clientPath.startsWith(appPath('/')) && 'focus' in client) {
-                    client.navigate(targetUrl);
-                    return client.focus();
+                try {
+                    const clientPath = new URL(client.url).pathname;
+                    if (clientPath.startsWith(appPath('/')) && 'focus' in client) {
+                        if ('navigate' in client) {
+                            await client.navigate(targetUrl).catch(() => {});
+                        }
+                        return client.focus();
+                    }
+                } catch (err) {
+                    // Continue checking other clients
                 }
             }
 

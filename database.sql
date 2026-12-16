@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS parcel_packages (
 CREATE TABLE IF NOT EXISTS reference_products (
     id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(255) NOT NULL UNIQUE,
+    hpp DECIMAL(15, 2) NOT NULL DEFAULT 0,
     status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -100,6 +101,7 @@ CREATE TABLE IF NOT EXISTS agent_members (
     agent_id INT NOT NULL,
     package_id INT NOT NULL,
     name VARCHAR(255) NOT NULL,
+    reseller_name VARCHAR(150) DEFAULT NULL,
     phone VARCHAR(20) DEFAULT NULL,
     region_name VARCHAR(150) DEFAULT NULL,
     address TEXT DEFAULT NULL,
@@ -187,4 +189,23 @@ CREATE TABLE IF NOT EXISTS operational_expenses (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_date (expense_date),
     INDEX idx_transaction_type (transaction_type)
+) ENGINE=InnoDB;
+
+-- ============================================
+-- Table: push_subscriptions (Web Push PWA)
+-- ============================================
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    role ENUM('owner', 'agen') NOT NULL,
+    endpoint TEXT NOT NULL,
+    endpoint_hash CHAR(64) NOT NULL UNIQUE,
+    p256dh VARCHAR(255) NOT NULL,
+    auth VARCHAR(255) NOT NULL,
+    user_agent VARCHAR(255) DEFAULT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_user_role (user_id, role),
+    INDEX idx_role (role),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

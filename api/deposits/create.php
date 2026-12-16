@@ -9,6 +9,7 @@
 require_once __DIR__ . '/../middleware.php';
 require_once __DIR__ . '/../upload.php';
 require_once __DIR__ . '/../schema.php';
+require_once __DIR__ . '/../webpush.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     jsonResponse(['success' => false, 'message' => 'Method not allowed'], 405);
@@ -271,6 +272,23 @@ try {
     $message = $depositCount > 1
         ? "Setoran berhasil dikirim untuk {$memberCount} anggota ({$depositCount} transaksi paket), menunggu verifikasi"
         : "Setoran berhasil dikirim untuk {$memberCount} anggota, menunggu verifikasi";
+
+    // Kirim real Web Push ke semua perangkat Owner (muncul meski aplikasi ditutup)
+    try {
+        $agentName = trim((string) ($user['name'] ?? 'Agen'));
+        $formattedTotal = 'Rp ' . number_format(round($grandTotal), 0, ',', '.');
+        $methodLabel = $paymentMethod === 'tunai' ? 'Tunai' : 'Transfer';
+        rp_send_push_to_role($db, 'owner', [
+            'title' => 'Setoran Baru Masuk',
+            'body' => "{$agentName} mengirim setoran {$methodLabel} {$formattedTotal} ({$memberCount} anggota / {$grandDays} hari). Ketuk untuk verifikasi.",
+            'icon' => BASE_URL . '/assets/icons/icon-192.png',
+            'badge' => BASE_URL . '/assets/icons/icon-192.png',
+            'tag' => 'owner-deposit-' . ($createdDepositIds[0] ?? time()),
+            'requireInteraction' => true,
+            'url' => BASE_URL . '/owner/index.html#payments'
+        ]);
+    } catch (Throwable $ignored) {
+    }
 
     jsonResponse([
         'success' => true,

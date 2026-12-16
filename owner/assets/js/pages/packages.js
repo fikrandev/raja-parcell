@@ -5,18 +5,27 @@
 window.OwnerPages = window.OwnerPages || {};
 window.OwnerPages.packages = {
     productsCache: [],
+    packages: [],
+    searchQuery: '',
 
     async load() {
         const content = document.getElementById('pageContent');
         content.innerHTML = `
             <div class="animate-fade-in">
                 <div class="data-card">
-                    <div class="data-card-header">
+                    <div class="data-card-header" style="flex-wrap:wrap;gap:0.75rem">
                         <h3 class="data-card-title">Daftar Paket Parsel</h3>
                         <button class="btn-primary" id="btnAddPackage">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                             Tambah Paket
                         </button>
+                    </div>
+                    <div class="filter-bar" style="justify-content:space-between">
+                        <div class="rp-search-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input type="search" id="searchPackages" class="rp-search-input" placeholder="Cari nama paket atau barang...">
+                        </div>
+                        <span id="packagesSearchMeta" class="rp-search-meta"></span>
                     </div>
                     <div class="rp-table-wrap">
                         <table class="rp-table">
@@ -40,7 +49,12 @@ window.OwnerPages.packages = {
             </div>
         `;
 
+        this.searchQuery = '';
         document.getElementById('btnAddPackage').addEventListener('click', () => this.showForm());
+        document.getElementById('searchPackages').addEventListener('input', (e) => {
+            this.searchQuery = e.target.value || '';
+            this.renderTable();
+        });
         await this.fetchProducts();
         this.fetchData();
     },
@@ -54,12 +68,49 @@ window.OwnerPages.packages = {
         const result = await API.get('/packages/list.php?all=1');
         const tbody = document.getElementById('packagesBody');
 
-        if (!result.success || !result.data.length) {
+        if (!result.success) {
+            this.packages = [];
+            tbody.innerHTML = `<tr><td colspan="9">${RajaUI.emptyState('Gagal memuat paket parsel')}</td></tr>`;
+            return;
+        }
+
+        this.packages = Array.isArray(result.data) ? result.data : [];
+        this.renderTable();
+    },
+
+    renderTable() {
+        const tbody = document.getElementById('packagesBody');
+        const metaEl = document.getElementById('packagesSearchMeta');
+        if (!tbody) return;
+
+        if (!this.packages.length) {
+            if (metaEl) metaEl.textContent = '';
             tbody.innerHTML = `<tr><td colspan="9">${RajaUI.emptyState('Belum ada paket parsel')}</td></tr>`;
             return;
         }
 
-        tbody.innerHTML = result.data.map((pkg, i) => `
+        const keyword = (this.searchQuery || '').trim().toLowerCase();
+        const filtered = keyword
+            ? this.packages.filter((pkg) => {
+                const statusText = pkg.status === 'active' ? 'aktif' : 'nonaktif';
+                const haystack = [pkg.name, pkg.product_names, pkg.description, statusText]
+                    .filter(Boolean).join(' ').toLowerCase();
+                return haystack.includes(keyword);
+            })
+            : this.packages;
+
+        if (metaEl) {
+            metaEl.textContent = keyword
+                ? `Menampilkan ${filtered.length} dari ${this.packages.length} paket`
+                : `Total ${this.packages.length} paket`;
+        }
+
+        if (!filtered.length) {
+            tbody.innerHTML = `<tr><td colspan="9">${RajaUI.emptyState('Paket tidak ditemukan untuk kata kunci tersebut')}</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = filtered.map((pkg, i) => `
             <tr>
                 <td>${i + 1}</td>
                 <td style="font-weight:600">${pkg.name}</td>

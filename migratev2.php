@@ -156,6 +156,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_migration']) && $
         ensureOperationalFinanceSchema($db);
         addLogV2($logs, 'Schema keuangan masuk/keluar dicek.');
 
+        ensurePushSchema($db);
+        addLogV2($logs, 'Schema push notification dicek.');
+
         // Explicit v2 migration for member_payments index
         if (indexExistsV2($db, 'member_payments', 'unique_member_payment_date')) {
             $db->exec("ALTER TABLE member_payments DROP INDEX unique_member_payment_date");

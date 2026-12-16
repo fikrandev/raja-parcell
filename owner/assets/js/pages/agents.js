@@ -5,14 +5,22 @@
 window.OwnerPages = window.OwnerPages || {};
 window.OwnerPages.agents = {
     agents: [],
+    searchQuery: '',
 
     async load() {
         const content = document.getElementById('pageContent');
         content.innerHTML = `
             <div class="animate-fade-in">
                 <div class="data-card">
-                    <div class="data-card-header">
+                    <div class="data-card-header" style="flex-wrap:wrap;gap:0.75rem">
                         <h3 class="data-card-title">Daftar Agen</h3>
+                    </div>
+                    <div class="filter-bar" style="justify-content:space-between">
+                        <div class="rp-search-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input type="search" id="searchAgents" class="rp-search-input" placeholder="Cari nama, username, no HP, atau wilayah...">
+                        </div>
+                        <span id="agentsSearchMeta" class="rp-search-meta"></span>
                     </div>
                     <div class="rp-table-wrap">
                         <table class="rp-table">
@@ -24,14 +32,20 @@ window.OwnerPages.agents = {
                                     <th>Wilayah / Area</th>
                                     <th>Reset Akun</th>
                                     <th>Jika Lupa Akun</th>
+                                    <th>Hapus</th>
                                 </tr>
                             </thead>
-                            <tbody id="agentsBody"><tr><td colspan="6" style="text-align:center;color:#9CA3AF;padding:2rem">Memuat...</td></tr></tbody>
+                            <tbody id="agentsBody"><tr><td colspan="7" style="text-align:center;color:#9CA3AF;padding:2rem">Memuat...</td></tr></tbody>
                         </table>
                     </div>
                 </div>
             </div>
         `;
+        this.searchQuery = '';
+        document.getElementById('searchAgents').addEventListener('input', (e) => {
+            this.searchQuery = e.target.value || '';
+            this.renderTable();
+        });
         this.fetchData();
     },
 
@@ -39,15 +53,48 @@ window.OwnerPages.agents = {
         const result = await API.get('/agents/list.php');
         const tbody = document.getElementById('agentsBody');
 
-        if (!result.success || !result.data.length) {
+        if (!result.success) {
             this.agents = [];
-            tbody.innerHTML = `<tr><td colspan="6">${RajaUI.emptyState('Belum ada agen terdaftar')}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7">${RajaUI.emptyState('Gagal memuat daftar agen')}</td></tr>`;
             return;
         }
 
         this.agents = Array.isArray(result.data) ? result.data : [];
+        this.renderTable();
+    },
 
-        tbody.innerHTML = result.data.map((agent, i) => {
+    renderTable() {
+        const tbody = document.getElementById('agentsBody');
+        const metaEl = document.getElementById('agentsSearchMeta');
+        if (!tbody) return;
+
+        if (!this.agents.length) {
+            if (metaEl) metaEl.textContent = '';
+            tbody.innerHTML = `<tr><td colspan="7">${RajaUI.emptyState('Belum ada agen terdaftar')}</td></tr>`;
+            return;
+        }
+
+        const keyword = (this.searchQuery || '').trim().toLowerCase();
+        const filtered = keyword
+            ? this.agents.filter((agent) => {
+                const haystack = [agent.name, agent.username, agent.phone, agent.region_name, agent.address]
+                    .filter(Boolean).join(' ').toLowerCase();
+                return haystack.includes(keyword);
+            })
+            : this.agents;
+
+        if (metaEl) {
+            metaEl.textContent = keyword
+                ? `Menampilkan ${filtered.length} dari ${this.agents.length} agen`
+                : `Total ${this.agents.length} agen`;
+        }
+
+        if (!filtered.length) {
+            tbody.innerHTML = `<tr><td colspan="7">${RajaUI.emptyState('Agen tidak ditemukan untuk kata kunci tersebut')}</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = filtered.map((agent, i) => {
             const safeName = String(agent.name || '').replace(/'/g, "\\'");
             return `
             <tr>
@@ -79,9 +126,36 @@ window.OwnerPages.agents = {
                         Lihat Akun
                     </button>
                 </td>
+                <td>
+                    <button type="button"
+                            onclick="OwnerPages.agents.deleteAgent(${agent.id}, '${safeName}')"
+                            style="border:none;background:#DC2626;color:#FFFFFF;font-size:0.78rem;font-weight:700;padding:0.38rem 0.68rem;border-radius:8px;cursor:pointer">
+                        Hapus
+                    </button>
+                </td>
             </tr>
         `;
         }).join('');
+    },
+
+    deleteAgent(agentId, agentName) {
+        RajaUI.confirm(
+            `Yakin ingin menghapus agen "${agentName}"? Seluruh data anggota, pembayaran, dan riwayat setoran milik agen ini juga akan dihapus permanen.`,
+            async () => {
+                RajaUI.showLoading('Menghapus data agen...');
+                const result = await API.post('/agents/delete.php', { agent_id: agentId });
+                RajaUI.hideLoading();
+
+                if (result.success) {
+                    RajaUI.toast(result.message || 'Agen berhasil dihapus', 'success');
+                    window.OwnerApp?.refreshPaymentBadge(false);
+                    this.fetchData();
+                } else {
+                    RajaUI.error(result.message || 'Gagal menghapus agen');
+                }
+            },
+            'Hapus Agen'
+        );
     },
 
     showForgotAccount(agentId) {
@@ -381,7 +455,7 @@ window.OwnerPages.agents = {
                                             ${m.payments.map(p => `
                                                 <tr>
                                                     <td>${formatDate(p.payment_date)}</td>
-                                                    <td>${p.day_count || 1}</td>
+                                                    <td>${p.day_count ?? 0}</td>
                                                     <td>${formatRupiah(p.amount || 0)}</td>
                                                     <td>${p.description || '-'}</td>
                                                 </tr>

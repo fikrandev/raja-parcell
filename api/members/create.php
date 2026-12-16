@@ -25,13 +25,19 @@ if ($user['role'] !== 'agen') {
 }
 
 $input = getInput();
-validateRequired($input, ['name', 'phone', 'region_name', 'address', 'package_id']);
+validateRequired($input, ['name', 'phone', 'package_id']);
 
 $name = trim($input['name']);
+$resellerName = isset($input['reseller_name']) ? trim((string) $input['reseller_name']) : '';
+$resellerName = $resellerName !== '' ? $resellerName : null;
 $packageId = intval($input['package_id']);
 $phone = trim((string) ($input['phone'] ?? ''));
-$regionName = trim((string) ($input['region_name'] ?? ''));
-$address = trim((string) ($input['address'] ?? ''));
+$regionName = isset($input['region_name']) && trim((string) $input['region_name']) !== ''
+    ? trim((string) $input['region_name'])
+    : null;
+$address = isset($input['address']) && trim((string) $input['address']) !== ''
+    ? trim((string) $input['address'])
+    : null;
 $startDate = isset($input['start_date']) && trim($input['start_date']) !== '' ? trim($input['start_date']) : date('Y-m-d');
 
 if (strlen($name) < 2) {
@@ -40,10 +46,6 @@ if (strlen($name) < 2) {
 
 if ($packageId <= 0) {
     jsonResponse(['success' => false, 'message' => 'Paket anggota tidak valid'], 400);
-}
-
-if (strlen($regionName) < 2) {
-    jsonResponse(['success' => false, 'message' => 'Wilayah anggota minimal 2 karakter'], 400);
 }
 
 if (!isValidDateYmd($startDate)) {
@@ -92,14 +94,15 @@ if ($dailyAmount <= 0 || $targetTotal <= 0) {
 
 $stmt = $db->prepare("
     INSERT INTO agent_members (
-        agent_id, package_id, name, phone, region_name, address,
+        agent_id, package_id, name, reseller_name, phone, region_name, address,
         daily_amount, target_days, target_total, start_date, status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
 ");
 $stmt->execute([
     $user['id'],
     $packageId,
     $name,
+    $resellerName,
     $phone,
     $regionName,
     $address,

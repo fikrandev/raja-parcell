@@ -142,6 +142,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_migration']) && $
         ensureOperationalFinanceSchema($db);
         addLog($logs, 'Schema keuangan masuk/keluar dicek.');
 
+        ensurePushSchema($db);
+        addLog($logs, 'Schema push notification dicek.');
+
         // 3) Default data aman (tidak overwrite data lama)
         $stmtSetting = $db->prepare("INSERT IGNORE INTO settings (setting_key, setting_value) VALUES (?, ?)");
         $defaultSettings = [

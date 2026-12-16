@@ -4,6 +4,9 @@
 
 window.OwnerPages = window.OwnerPages || {};
 window.OwnerPages.payments = {
+    payments: [],
+    searchQuery: '',
+
     async load() {
         const content = document.getElementById('pageContent');
         content.innerHTML = `
@@ -13,6 +16,10 @@ window.OwnerPages.payments = {
                         <h3 class="data-card-title">Data Pembayaran / Setoran Agen</h3>
                     </div>
                     <div class="filter-bar">
+                        <div class="rp-search-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input type="search" id="searchPayments" class="rp-search-input" placeholder="Cari agen, paket, anggota, keterangan...">
+                        </div>
                         <input type="month" class="filter-input" id="filterMonth">
                         <select class="filter-input" id="filterStatus">
                             <option value="">Semua Status</option>
@@ -21,6 +28,7 @@ window.OwnerPages.payments = {
                             <option value="rejected">Ditolak</option>
                         </select>
                         <button class="btn-primary btn-sm" id="btnFilter">Filter</button>
+                        <span id="paymentsSearchMeta" class="rp-search-meta" style="margin-left:auto"></span>
                     </div>
                     
                     <!-- Summary -->
@@ -48,6 +56,13 @@ window.OwnerPages.payments = {
             </div>
         `;
 
+        this.searchQuery = '';
+        document.getElementById('searchPayments').addEventListener('input', (e) => {
+            this.searchQuery = e.target.value || '';
+            this.renderTable();
+        });
+        document.getElementById('filterMonth').addEventListener('change', () => this.fetchData());
+        document.getElementById('filterStatus').addEventListener('change', () => this.fetchData());
         document.getElementById('btnFilter').addEventListener('click', () => this.fetchData());
         this.fetchData();
     },
@@ -68,6 +83,7 @@ window.OwnerPages.payments = {
         const summaryEl = document.getElementById('paymentSummary');
 
         if (!result.success) {
+            this.payments = [];
             tbody.innerHTML = `<tr><td colspan="9">${RajaUI.emptyState('Gagal memuat data')}</td></tr>`;
             return;
         }
@@ -89,12 +105,51 @@ window.OwnerPages.payments = {
             </div>
         `;
 
-        if (!result.data || result.data.length === 0) {
+        this.payments = Array.isArray(result.data) ? result.data : [];
+        this.renderTable();
+    },
+
+    renderTable() {
+        const tbody = document.getElementById('paymentsBody');
+        const metaEl = document.getElementById('paymentsSearchMeta');
+        if (!tbody) return;
+
+        if (!this.payments.length) {
+            if (metaEl) metaEl.textContent = '';
             tbody.innerHTML = `<tr><td colspan="9">${RajaUI.emptyState('Tidak ada data pembayaran')}</td></tr>`;
             return;
         }
 
-        tbody.innerHTML = result.data.map(pay => `
+        const keyword = (this.searchQuery || '').trim().toLowerCase();
+        const filtered = keyword
+            ? this.payments.filter((pay) => {
+                const methodLabel = pay.payment_method === 'tunai' ? 'tunai' : 'transfer';
+                const statusLabelMap = { pending: 'pending', verified: 'terverifikasi', rejected: 'ditolak' };
+                const haystack = [
+                    pay.agent_name,
+                    pay.package_name,
+                    pay.member_names,
+                    pay.description,
+                    methodLabel,
+                    statusLabelMap[pay.status] || pay.status,
+                    formatDate(pay.created_at)
+                ].filter(Boolean).join(' ').toLowerCase();
+                return haystack.includes(keyword);
+            })
+            : this.payments;
+
+        if (metaEl) {
+            metaEl.textContent = keyword
+                ? `Menampilkan ${filtered.length} dari ${this.payments.length} transaksi`
+                : `Total ${this.payments.length} transaksi`;
+        }
+
+        if (!filtered.length) {
+            tbody.innerHTML = `<tr><td colspan="9">${RajaUI.emptyState('Pembayaran tidak ditemukan untuk kata kunci tersebut')}</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = filtered.map(pay => `
             <tr>
                 <td>${formatDateTime(pay.created_at)}</td>
                 <td style="font-weight:600">${pay.agent_name}</td>

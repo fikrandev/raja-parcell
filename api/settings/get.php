@@ -18,11 +18,15 @@ $rows = $stmt->fetchAll();
 
 $settings = [];
 foreach ($rows as $row) {
+    $key = $row['setting_key'];
+    if (strpos($key, 'vapid_') === 0) {
+        continue;
+    }
     $value = $row['setting_value'];
-    if (in_array($row['setting_key'], ['logo', 'favicon']) && $value) {
+    if (in_array($key, ['logo', 'favicon']) && $value) {
         $value = BASE_URL . '/assets/uploads/' . $value;
     }
-    $settings[$row['setting_key']] = $value;
+    $settings[$key] = $value;
 }
 
 jsonResponse([

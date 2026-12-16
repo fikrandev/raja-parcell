@@ -14,6 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
 $user = requireRole('owner');
 $db = getDB();
+ensureProductPackageSchema($db);
 ensureOperationalFinanceSchema($db);
 
 $currentMonth = date('Y-m');
@@ -83,6 +84,30 @@ $topAgents = $stmt->fetchAll();
 $stmt = $db->query("SELECT name, phone, created_at FROM users WHERE role = 'agen' ORDER BY created_at DESC LIMIT 5");
 $recentAgents = $stmt->fetchAll();
 
+// HPP Produk per Paket (khusus Owner)
+$stmt = $db->query("
+    SELECT
+        pp.id AS package_id,
+        pp.name AS package_name,
+        pp.price AS package_price,
+        pp.status AS package_status,
+        rp.id AS product_id,
+        rp.name AS product_name,
+        COALESCE(rp.hpp, 0) AS hpp
+    FROM parcel_packages pp
+    JOIN package_products ppr ON ppr.package_id = pp.id
+    JOIN reference_products rp ON rp.id = ppr.product_id
+    ORDER BY LOWER(TRIM(pp.name)) ASC, LOWER(TRIM(rp.name)) ASC
+");
+$hppProducts = $stmt->fetchAll();
+foreach ($hppProducts as &$hppRow) {
+    $hppRow['package_id'] = intval($hppRow['package_id']);
+    $hppRow['product_id'] = intval($hppRow['product_id']);
+    $hppRow['package_price'] = floatval($hppRow['package_price']);
+    $hppRow['hpp'] = floatval($hppRow['hpp']);
+}
+unset($hppRow);
+
 jsonResponse([
     'success' => true,
     'data' => [
@@ -98,6 +123,7 @@ jsonResponse([
         'deposit_chart' => $depositChart,
         'top_agents' => $topAgents,
         'recent_agents' => $recentAgents,
+        'hpp_products' => $hppProducts,
         'net_income_month' => floatval($totalDepositsMonth) - floatval($totalExpensesMonth)
     ]
 ]);

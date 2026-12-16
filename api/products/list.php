@@ -42,8 +42,10 @@ $stmt = $db->query("
 $products = $stmt->fetchAll();
 
 foreach ($products as &$product) {
+    $product['hpp'] = floatval($product['hpp'] ?? 0);
     $product['used_in_packages'] = intval($product['used_in_packages'] ?? 0);
     $product['total_required_by_members'] = intval($product['total_required_by_members'] ?? 0);
+    $product['total_hpp_required'] = round($product['hpp'] * $product['total_required_by_members'], 2);
 }
 unset($product);
 

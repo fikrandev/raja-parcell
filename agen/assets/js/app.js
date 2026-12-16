@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Raja Parcel - Agen Panel Main App
  * All pages embedded for mobile performance
  */
@@ -18,7 +18,9 @@
         document.getElementById('headerAvatar').innerHTML = `<img src="${user.photo}" alt="Avatar">`;
     }
 
-    const requestPermissionOnce = () => RajaUI.requestNotificationPermission();
+    // Sync background Web Push subscription automatically
+    RajaUI.initWebPush({ prompt: false });
+    const requestPermissionOnce = () => RajaUI.initWebPush({ prompt: true });
     window.addEventListener('click', requestPermissionOnce, { once: true });
     window.addEventListener('touchstart', requestPermissionOnce, { once: true });
 
@@ -58,10 +60,35 @@ const AgenPages = {
     dashboard: {
         membersCache: [],
         packagesCache: [],
+        resellersCache: [],
+        activeTab: 'all', // 'all' | 'direct' | 'reseller'
+        selectedReseller: '',
+        searchQuery: '',
+
+        attachResellerDatalist(modalEl, resellers = []) {
+            if (!modalEl) return;
+            const input = modalEl.querySelector('input[name="reseller_name"]');
+            if (!input) return;
+            const listId = 'rpResellerOptionsList';
+            let datalist = modalEl.querySelector(`#${listId}`);
+            if (!datalist) {
+                datalist = document.createElement('datalist');
+                datalist.id = listId;
+                modalEl.appendChild(datalist);
+            }
+            const uniqueResellers = Array.from(new Set(
+                (resellers || []).map(r => String(r || '').trim()).filter(Boolean)
+            ));
+            datalist.innerHTML = uniqueResellers
+                .map(name => `<option value="${name.replace(/"/g, '&quot;')}"></option>`)
+                .join('');
+            input.setAttribute('list', listId);
+        },
 
         openMemberEdit(memberId) {
             AgenPages.members.members = Array.isArray(this.membersCache) ? this.membersCache : [];
             AgenPages.members.packages = Array.isArray(this.packagesCache) ? this.packagesCache : [];
+            AgenPages.members.resellers = Array.isArray(this.resellersCache) ? this.resellersCache : [];
             AgenPages.members.showForm(memberId);
         },
 
@@ -91,7 +118,9 @@ const AgenPages = {
             );
         },
 
-        showAddMemberForm(packages = []) {
+        showAddMemberForm(packages = [], options = {}) {
+            const isResellerMode = !!options.resellerOnly;
+            const defaultReseller = String(options.defaultReseller || '').trim();
             const packageOptions = (packages || []).map((pkg) => ({
                 value: pkg.id,
                 label: `${pkg.name} (${formatRupiah(pkg.price || 0)})`
@@ -102,27 +131,37 @@ const AgenPages = {
                 return;
             }
 
-            RajaUI.formModal({
-                title: 'Tambah Anggota',
-                submitText: 'Simpan Anggota',
+            const modal = RajaUI.formModal({
+                title: isResellerMode ? 'Tambah Anggota Reseller' : 'Tambah Anggota',
+                submitText: isResellerMode ? 'Simpan Anggota Reseller' : 'Simpan Anggota',
                 fields: [
+                    {
+                        name: 'reseller_name',
+                        label: isResellerMode ? 'Nama Reseller' : 'Nama Reseller (Opsional)',
+                        type: 'text',
+                        value: defaultReseller,
+                        required: isResellerMode,
+                        placeholder: isResellerMode ? 'Masukkan nama reseller' : 'Kosongkan jika anggota langsung'
+                    },
                     { name: 'name', label: 'Nama', type: 'text', required: true, placeholder: 'Nama anggota' },
                     { name: 'phone', label: 'No HP', type: 'text', required: true, placeholder: '08xxxxxxxxxx' },
-                    { name: 'region_name', label: 'Wilayah', type: 'text', required: true, placeholder: 'Contoh: Palu Barat' },
-                    { name: 'address', label: 'Alamat', type: 'textarea', required: true, placeholder: 'Alamat lengkap anggota' },
                     { name: 'package_id', label: 'Jenis Paket', type: 'select', required: true, options: packageOptions }
                 ],
                 onSubmit: async (data, btn) => {
                     const payload = {
                         name: String(data.name || '').trim(),
+                        reseller_name: String(data.reseller_name || '').trim(),
                         phone: String(data.phone || '').trim(),
-                        region_name: String(data.region_name || '').trim(),
-                        address: String(data.address || '').trim(),
                         package_id: parseInt(data.package_id || '0', 10)
                     };
 
-                    if (!payload.name || !payload.phone || !payload.region_name || !payload.address || payload.package_id <= 0) {
-                        RajaUI.error('Semua field wajib diisi dengan benar');
+                    if (isResellerMode && !payload.reseller_name) {
+                        RajaUI.error('Nama reseller wajib diisi');
+                        return false;
+                    }
+
+                    if (!payload.name || !payload.phone || payload.package_id <= 0) {
+                        RajaUI.error('Nama, No HP, dan Jenis Paket wajib diisi');
                         return false;
                     }
 
@@ -136,6 +175,180 @@ const AgenPages = {
                     this.load();
                 }
             });
+
+            this.attachResellerDatalist(modal?.element, this.resellersCache);
+        },
+
+        renderResellerFilterBar() {
+            const wrap = document.getElementById('homeResellerFilterWrap');
+            if (!wrap) return;
+
+            if (this.activeTab !== 'reseller') {
+                wrap.style.display = 'none';
+                wrap.innerHTML = '';
+                return;
+            }
+
+            const resellers = Array.isArray(this.resellersCache) ? this.resellersCache : [];
+            if (this.selectedReseller && !resellers.includes(this.selectedReseller)) {
+                this.selectedReseller = '';
+            }
+
+            const optionsHtml = resellers.map((r) => {
+                const count = (this.membersCache || []).filter(m => String(m.reseller_name || '').trim() === r).length;
+                return `<option value="${r.replace(/"/g, '&quot;')}" ${this.selectedReseller === r ? 'selected' : ''}>${r} (${count} anggota)</option>`;
+            }).join('');
+
+            wrap.style.display = 'flex';
+            wrap.innerHTML = `
+                <select id="selectHomeResellerFilter" class="agen-form-input" style="flex:1;min-width:180px;padding:0.55rem 0.85rem;min-height:40px;font-size:0.84rem">
+                    <option value="">Semua Reseller (${resellers.length})</option>
+                    ${optionsHtml}
+                </select>
+                <button type="button" id="btnAddResellerMember" class="agen-btn agen-btn-primary" style="width:auto;min-height:40px;padding:0.5rem 0.85rem;font-size:0.8rem;white-space:nowrap">
+                    + Anggota Reseller
+                </button>
+            `;
+
+            const selectEl = document.getElementById('selectHomeResellerFilter');
+            if (selectEl) {
+                selectEl.addEventListener('change', (e) => {
+                    this.selectedReseller = e.target.value || '';
+                    this.renderTableRows();
+                });
+            }
+
+            const addResellerBtn = document.getElementById('btnAddResellerMember');
+            if (addResellerBtn) {
+                addResellerBtn.addEventListener('click', () => {
+                    this.showAddMemberForm(this.packagesCache, {
+                        resellerOnly: true,
+                        defaultReseller: this.selectedReseller
+                    });
+                });
+            }
+        },
+
+        renderTableRows() {
+            const tbody = document.getElementById('homeMembersBody');
+            const metaEl = document.getElementById('homeMembersSearchMeta');
+            const titleEl = document.getElementById('homeMembersSectionTitle');
+            if (!tbody) return;
+
+            if (titleEl) {
+                titleEl.textContent = this.activeTab === 'reseller'
+                    ? 'Data Anggota Reseller'
+                    : (this.activeTab === 'direct' ? 'Data Anggota Langsung' : 'Data Anggota Agen');
+            }
+
+            const allMembers = (Array.isArray(this.membersCache) ? [...this.membersCache] : []).sort((a, b) =>
+                String(a.name || '').trim().localeCompare(String(b.name || '').trim(), 'id', { sensitivity: 'base' })
+            );
+
+            let scopedMembers = allMembers;
+            if (this.activeTab === 'reseller') {
+                scopedMembers = allMembers.filter((m) => String(m.reseller_name || '').trim() !== '');
+                if (this.selectedReseller) {
+                    scopedMembers = scopedMembers.filter((m) => String(m.reseller_name || '').trim() === this.selectedReseller);
+                }
+            } else if (this.activeTab === 'direct') {
+                scopedMembers = allMembers.filter((m) => String(m.reseller_name || '').trim() === '');
+            }
+
+            if (!scopedMembers.length) {
+                if (metaEl) metaEl.textContent = '0 anggota';
+                const emptyMsg = this.activeTab === 'reseller'
+                    ? 'Belum ada data anggota reseller. Klik "+ Anggota Reseller" untuk menambah.'
+                    : 'Belum ada data anggota.';
+                tbody.innerHTML = `<tr><td colspan="10" style="padding:1rem;text-align:center;color:#9CA3AF">${emptyMsg}</td></tr>`;
+                return;
+            }
+
+            const keyword = (this.searchQuery || '').trim().toLowerCase();
+            const filtered = keyword
+                ? scopedMembers.filter((member) => {
+                    const paidDays = Number(member.paid_days || 0);
+                    const targetDays = Number(member.target_days || 0);
+                    const safePoint = Number(member.package_safe_point || 70);
+                    const isLunas = targetDays > 0 && paidDays >= targetDays;
+                    const safeText = isLunas ? 'lunas' : (paidDays >= safePoint ? 'aman' : 'belum aman');
+                    const haystack = [member.name, member.reseller_name, member.package_name, member.phone, safeText]
+                        .filter(Boolean).join(' ').toLowerCase();
+                    return haystack.includes(keyword);
+                })
+                : scopedMembers;
+
+            if (metaEl) {
+                metaEl.textContent = keyword
+                    ? `Menampilkan ${filtered.length} dari ${scopedMembers.length} anggota`
+                    : `Total ${scopedMembers.length} anggota`;
+            }
+
+            if (!filtered.length) {
+                tbody.innerHTML = `<tr><td colspan="10" style="padding:1rem;text-align:center;color:#9CA3AF">Anggota tidak ditemukan untuk kata kunci tersebut.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map((member, index) => {
+                const targetTotal = Number(member.target_total || 0);
+                const remainingAmount = Number(member.remaining_amount || Math.max(0, targetTotal - Number(member.total_paid || 0)));
+                const paidDays = Number(member.paid_days || 0);
+                const targetDays = Number(member.target_days || 0);
+                const safePoint = Number(member.package_safe_point || 70);
+                const dailyAmount = Number(member.daily_amount || 0);
+                const isLunas = typeof member.is_lunas === 'boolean' ? member.is_lunas : (targetDays > 0 && paidDays >= targetDays);
+                const isSafe = typeof member.is_safe === 'boolean' ? member.is_safe : (paidDays >= safePoint);
+                const safeExtraDays = (!isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
+                const safeExtraAmount = (!isLunas && isSafe)
+                    ? Number(member.safe_extra_amount ?? (safeExtraDays * dailyAmount))
+                    : 0;
+
+                const lunasCheckSvg = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+                const lunasBadge = `<span style="display:inline-flex;align-items:center;gap:0.25rem;padding:0.24rem 0.6rem;border-radius:999px;background:#16A34A;color:#FFFFFF;font-size:0.72rem;font-weight:800;box-shadow:0 2px 6px rgba(22,163,74,0.25)">${lunasCheckSvg} Lunas</span>`;
+
+                const safeMoneyCell = isLunas
+                    ? lunasBadge
+                    : (isSafe
+                        ? (safeExtraDays > 0
+                            ? `<div style="font-weight:800;color:#166534">${formatRupiah(safeExtraAmount)}</div><div style="font-size:0.69rem;color:#64748B">${safeExtraDays} nomer &times; ${formatRupiah(dailyAmount)}</div>`
+                            : '<div style="font-weight:700;color:#475569">Rp 0</div><div style="font-size:0.69rem;color:#9CA3AF">Pas titik aman</div>')
+                        : '<span style="color:#9CA3AF">-</span>');
+
+                const safeStatusBadge = isLunas
+                    ? lunasBadge
+                    : (isSafe
+                        ? '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#ECFDF5;border:1px solid #BBF7D0;color:#166534;font-size:0.7rem;font-weight:800">Aman</span>'
+                        : '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;font-size:0.7rem;font-weight:800">Belum Aman</span>');
+                const resellerText = String(member.reseller_name || '').trim();
+                const resellerBadge = resellerText
+                    ? `<span style="display:inline-flex;align-items:center;padding:0.2rem 0.55rem;border-radius:999px;background:#EEF2FF;border:1px solid #C7D2FE;color:#3730A3;font-size:0.71rem;font-weight:700">${resellerText}</span>`
+                    : '<span style="color:#9CA3AF">-</span>';
+                return `
+                    <tr>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;text-align:center">${index + 1}</td>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#111827">${member.name || '-'}</td>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">${resellerBadge}</td>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">${member.package_name || '-'}</td>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;color:#1E3A8A;font-weight:700">${paidDays}/${targetDays} hari (aman: ${safePoint})</td>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">${safeMoneyCell}</td>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#1E3A8A">${formatRupiah(targetTotal)}</td>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#B91C1C">${formatRupiah(remainingAmount)}</td>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">
+                            ${safeStatusBadge}
+                        </td>
+                        <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">
+                            <div style="display:flex;gap:0.4rem;align-items:center;flex-wrap:wrap">
+                                <button type="button" class="agen-btn" style="width:auto;min-height:30px;padding:0.34rem 0.58rem;background:#FEF3C7;color:#92400E;font-size:0.73rem;font-weight:800;border-radius:8px" onclick="AgenPages.dashboard.openMemberEdit(${Number(member.id)})">
+                                    Edit
+                                </button>
+                                <button type="button" class="agen-btn" style="width:auto;min-height:30px;padding:0.34rem 0.58rem;background:#FEE2E2;color:#B91C1C;font-size:0.73rem;font-weight:800;border-radius:8px" onclick="AgenPages.dashboard.deleteMember(${Number(member.id)})">
+                                    Hapus
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
         },
 
         async load() {
@@ -151,67 +364,57 @@ const AgenPages = {
 
             const members = Array.isArray(result.data?.members) ? result.data.members : [];
             const activePackages = Array.isArray(result.data?.packages) ? result.data.packages : [];
+            const resellers = Array.isArray(result.data?.resellers) ? result.data.resellers : [];
             this.membersCache = members;
             this.packagesCache = activePackages;
+            this.resellersCache = resellers;
 
-            const tableRowsHtml = members.length > 0
-                ? members.map((member, index) => {
-                    const targetTotal = Number(member.target_total || 0);
-                    const remainingAmount = Number(member.remaining_amount || Math.max(0, targetTotal - Number(member.total_paid || 0)));
-                    const paidDays = Number(member.paid_days || 0);
-                    const targetDays = Number(member.target_days || 0);
-                    const safePoint = Number(member.package_safe_point || 70);
-                    const isSafe = paidDays >= safePoint;
-                    const safeStatusBadge = isSafe
-                        ? '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#ECFDF5;border:1px solid #BBF7D0;color:#166534;font-size:0.7rem;font-weight:800">Aman</span>'
-                        : '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.5rem;border-radius:999px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;font-size:0.7rem;font-weight:800">Belum Aman</span>';
-                    return `
-                        <tr>
-                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;text-align:center">${index + 1}</td>
-                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#111827">${member.name || '-'}</td>
-                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">${member.package_name || '-'}</td>
-                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;color:#1E3A8A;font-weight:700">${paidDays}/${targetDays} hari (aman: ${safePoint})</td>
-                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#1E3A8A">${formatRupiah(targetTotal)}</td>
-                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9;font-weight:700;color:#B91C1C">${formatRupiah(remainingAmount)}</td>
-                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">
-                                ${safeStatusBadge}
-                            </td>
-                            <td style="padding:0.6rem 0.5rem;border-bottom:1px solid #F1F5F9">
-                                <div style="display:flex;gap:0.4rem;align-items:center;flex-wrap:wrap">
-                                    <button type="button" class="agen-btn" style="width:auto;min-height:30px;padding:0.34rem 0.58rem;background:#FEF3C7;color:#92400E;font-size:0.73rem;font-weight:800;border-radius:8px" onclick="AgenPages.dashboard.openMemberEdit(${Number(member.id)})">
-                                        Edit
-                                    </button>
-                                    <button type="button" class="agen-btn" style="width:auto;min-height:30px;padding:0.34rem 0.58rem;background:#FEE2E2;color:#B91C1C;font-size:0.73rem;font-weight:800;border-radius:8px" onclick="AgenPages.dashboard.deleteMember(${Number(member.id)})">
-                                        Hapus
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                    `;
-                }).join('')
-                : `<tr><td colspan="8" style="padding:1rem;text-align:center;color:#9CA3AF">Belum ada data anggota.</td></tr>`;
+            const resellerMemberCount = members.filter(m => String(m.reseller_name || '').trim() !== '').length;
+            const directMemberCount = members.length - resellerMemberCount;
 
             content.innerHTML = `
                 <div class="animate-fade-in">
                     <div class="section-card">
-                        <h3 class="section-title">Data Anggota Agen</h3>
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap;margin-bottom:0.85rem">
+                            <h3 class="section-title" id="homeMembersSectionTitle" style="margin:0">Data Anggota Agen</h3>
+                            <span id="homeMembersSearchMeta" class="rp-search-meta"></span>
+                        </div>
+                        <div class="deposit-status-tabs" style="margin-bottom:0.85rem" id="homeMemberScopeTabs">
+                            <button type="button" class="deposit-status-tab${this.activeTab === 'all' ? ' active' : ''}" data-home-tab="all">
+                                <span>Semua</span>
+                                <strong>${members.length}</strong>
+                            </button>
+                            <button type="button" class="deposit-status-tab${this.activeTab === 'direct' ? ' active' : ''}" data-home-tab="direct">
+                                <span>Anggota Langsung</span>
+                                <strong>${directMemberCount}</strong>
+                            </button>
+                            <button type="button" class="deposit-status-tab${this.activeTab === 'reseller' ? ' active' : ''}" data-home-tab="reseller">
+                                <span>Reseller</span>
+                                <strong>${resellerMemberCount}</strong>
+                            </button>
+                        </div>
+                        <div id="homeResellerFilterWrap" style="display:none;gap:0.55rem;align-items:center;flex-wrap:wrap;margin-bottom:0.85rem"></div>
+                        <div class="rp-search-wrap full" style="margin-bottom:0.85rem">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input type="search" id="searchHomeMembers" class="rp-search-input" placeholder="Cari nama anggota, reseller, jenis paket, atau status...">
+                        </div>
                         <div style="overflow:auto;border:1px solid #E5E7EB;border-radius:12px">
-                            <table style="width:100%;border-collapse:collapse;min-width:860px;font-size:0.8rem;background:#fff">
+                            <table style="width:100%;border-collapse:collapse;min-width:1060px;font-size:0.8rem;background:#fff">
                                 <thead>
                                     <tr style="background:#F8FAFC;color:#475569;text-transform:uppercase;font-size:0.72rem;letter-spacing:0.04em">
                                         <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:center">No</th>
                                         <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Nama</th>
+                                        <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Reseller</th>
                                         <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Jenis Paket</th>
                                         <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Titik Aman</th>
+                                        <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Uang Setelah Titik Aman</th>
                                         <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Total Harus Dibayar</th>
                                         <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Sisa Pembayaran</th>
                                         <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Status</th>
                                         <th style="padding:0.65rem 0.5rem;border-bottom:1px solid #E2E8F0;text-align:left">Aksi</th>
                                     </tr>
                                 </thead>
-                                <tbody>
-                                    ${tableRowsHtml}
-                                </tbody>
+                                <tbody id="homeMembersBody"></tbody>
                             </table>
                         </div>
                     </div>
@@ -224,10 +427,34 @@ const AgenPages = {
                 </button>
             `;
 
+            document.querySelectorAll('[data-home-tab]').forEach((tabBtn) => {
+                tabBtn.addEventListener('click', () => {
+                    this.activeTab = tabBtn.getAttribute('data-home-tab') || 'all';
+                    document.querySelectorAll('[data-home-tab]').forEach((b) => b.classList.remove('active'));
+                    tabBtn.classList.add('active');
+                    this.renderResellerFilterBar();
+                    this.renderTableRows();
+                });
+            });
+
+            const searchInput = document.getElementById('searchHomeMembers');
+            if (searchInput) {
+                searchInput.value = this.searchQuery || '';
+                searchInput.addEventListener('input', (e) => {
+                    this.searchQuery = e.target.value || '';
+                    this.renderTableRows();
+                });
+            }
+            this.renderResellerFilterBar();
+            this.renderTableRows();
+
             const addButton = document.getElementById('btnAddMemberHome');
             if (addButton) {
                 addButton.addEventListener('click', () => {
-                    dashboardPage.showAddMemberForm(result.data?.packages || []);
+                    dashboardPage.showAddMemberForm(result.data?.packages || [], {
+                        resellerOnly: this.activeTab === 'reseller',
+                        defaultReseller: this.activeTab === 'reseller' ? this.selectedReseller : ''
+                    });
                 });
             }
         }
@@ -481,30 +708,70 @@ const AgenPages = {
             const depositsRes = await this.fetchDeposits();
             const deposits = depositsRes.success ? (depositsRes.data || []) : [];
             this.historyDeposits = deposits;
-            const filtered = deposits.filter(dep => dep.status === status);
+            const statusRows = deposits.filter(dep => dep.status === status);
 
             const emptyText = status === 'verified'
                 ? 'Belum ada setoran diterima.'
                 : status === 'pending'
                     ? 'Belum ada setoran pending.'
                     : 'Belum ada setoran ditolak.';
-            const listHtml = filtered.length
-                ? this.renderDepositList(filtered)
-                : `<div style="padding:1rem 0.4rem;color:#6B7280;font-weight:600">${emptyText}</div>`;
 
             content.innerHTML = `
                 <div class="animate-fade-in">
                     <div class="section-card">
-                        <div style="display:flex;align-items:center;justify-content:space-between;gap:0.7rem;margin-bottom:0.9rem">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:0.7rem;margin-bottom:0.85rem">
                             <h3 class="section-title" style="margin:0">${title}</h3>
-                            <button type="button" class="agen-btn" onclick="navigateAgent('deposit')" style="background:#F3F4F6;color:#374151">Kembali</button>
+                            <button type="button" class="agen-btn" onclick="navigateAgent('deposit')" style="width:auto;min-height:38px;padding:0.45rem 0.85rem;background:#F3F4F6;color:#374151;font-size:0.82rem">Kembali</button>
                         </div>
-                        <div class="deposit-history-list">${listHtml}</div>
+                        <div class="rp-search-wrap full" style="margin-bottom:0.85rem">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input type="search" id="searchDepositStatusList" class="rp-search-input" placeholder="Cari paket, nama anggota, metode, atau keterangan...">
+                        </div>
+                        <div id="depositStatusListWrap" class="deposit-history-list"></div>
                     </div>
                 </div>
             `;
 
-            this.bindHistoryInteractions(content);
+            const listWrap = document.getElementById('depositStatusListWrap');
+            const searchInput = document.getElementById('searchDepositStatusList');
+
+            const renderFilteredStatusList = (query = '') => {
+                if (!listWrap) return;
+                const keyword = (query || '').trim().toLowerCase();
+                const filtered = keyword
+                    ? statusRows.filter((dep) => {
+                        const methodLabel = dep.payment_method === 'tunai' ? 'tunai' : 'transfer';
+                        const haystack = [
+                            dep.package_name,
+                            dep.member_names,
+                            dep.description,
+                            methodLabel,
+                            formatDate(dep.created_at)
+                        ].filter(Boolean).join(' ').toLowerCase();
+                        return haystack.includes(keyword);
+                    })
+                    : statusRows;
+
+                if (!statusRows.length) {
+                    listWrap.innerHTML = `<div style="padding:1rem 0.4rem;color:#6B7280;font-weight:600">${emptyText}</div>`;
+                    return;
+                }
+
+                if (!filtered.length) {
+                    listWrap.innerHTML = `<div style="padding:1rem 0.4rem;color:#6B7280;font-weight:600">Setoran tidak ditemukan untuk kata kunci tersebut.</div>`;
+                    return;
+                }
+
+                listWrap.innerHTML = this.renderDepositList(filtered);
+                this.bindHistoryInteractions(listWrap);
+            };
+
+            if (searchInput) {
+                searchInput.addEventListener('input', (e) => {
+                    renderFilteredStatusList(e.target.value || '');
+                });
+            }
+            renderFilteredStatusList('');
         },
         renderReadyMemberCards(interactive = false, memberRows = null) {
             const rows = Array.isArray(memberRows)
@@ -1209,6 +1476,7 @@ const AgenPages = {
     members: {
         members: [],
         packages: [],
+        resellers: [],
         summary: null,
         showAll: false,
         searchQuery: '',
@@ -1220,7 +1488,11 @@ const AgenPages = {
         getFilteredMembers() {
             const keyword = (this.searchQuery || '').trim().toLowerCase();
             if (!keyword) return this.members;
-            return this.members.filter(member => (member.name || '').toLowerCase().includes(keyword));
+            return this.members.filter(member => {
+                const haystack = [member.name, member.package_name, member.phone]
+                    .filter(Boolean).join(' ').toLowerCase();
+                return haystack.includes(keyword);
+            });
         },
 
         async fetchData() {
@@ -1230,6 +1502,7 @@ const AgenPages = {
 
             this.members = result.data?.members || [];
             this.packages = result.data?.packages || [];
+            this.resellers = result.data?.resellers || [];
             this.summary = result.data?.summary || {
                 total_members: 0,
                 total_paid: 0,
@@ -1413,12 +1686,13 @@ const AgenPages = {
                             Tampilkan anggota nonaktif juga
                         </label>
 
-                        <div style="margin-bottom:0.85rem">
+                        <div class="rp-search-wrap full" style="margin-bottom:0.85rem">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                             <input
                                 type="search"
                                 id="memberSearchInput"
-                                class="rp-input"
-                                placeholder="Cari nama anggota..."
+                                class="rp-search-input"
+                                placeholder="Cari nama anggota, paket, atau no HP..."
                             >
                         </div>
 
@@ -1471,13 +1745,12 @@ const AgenPages = {
             const today = new Date().toISOString().slice(0, 10);
             const requiredProfileFields = !isEdit;
             const fields = [
+                { name: 'reseller_name', label: 'Nama Reseller (Opsional)', type: 'text', value: member?.reseller_name || '', required: false, placeholder: 'Kosongkan jika anggota langsung' },
                 { name: 'name', label: 'Nama Anggota', type: 'text', value: member?.name || '', required: true, placeholder: 'Masukkan nama anggota' },
                 { name: 'phone', label: 'No HP', type: 'text', value: member?.phone || '', required: requiredProfileFields, placeholder: '08xxxxxxxxxx' },
-                { name: 'region_name', label: 'Wilayah', type: 'text', value: member?.region_name || '', required: requiredProfileFields, placeholder: 'Contoh: Palu Barat' },
-                { name: 'address', label: 'Alamat', type: 'textarea', value: member?.address || '', required: requiredProfileFields, placeholder: 'Alamat lengkap anggota' },
                 {
                     name: 'package_id',
-                    label: 'Paket Anggota',
+                    label: 'Jenis Paket',
                     type: 'select',
                     value: member?.package_id || '',
                     required: true,
@@ -1506,7 +1779,7 @@ const AgenPages = {
                 });
             }
 
-            RajaUI.formModal({
+            const modal = RajaUI.formModal({
                 title: isEdit ? 'Edit Anggota' : 'Tambah Anggota',
                 submitText: isEdit ? 'Perbarui' : 'Simpan',
                 fields,
@@ -1522,7 +1795,7 @@ const AgenPages = {
                     const result = await API.post(endpoint, data, btn);
 
                     if (result.success) {
-                        RajaUI.toast(result.message, 'success');
+                        RajaUI.toast(result.message, 'success', 4500);
                         const activePage = (window.location.hash || '#dashboard').replace('#', '') || 'dashboard';
                         if (AgenPages[activePage] && typeof AgenPages[activePage].load === 'function') {
                             await AgenPages[activePage].load();
@@ -1535,6 +1808,68 @@ const AgenPages = {
                     }
                 }
             });
+
+            AgenPages.dashboard.attachResellerDatalist(modal?.element, this.resellers || AgenPages.dashboard.resellersCache);
+
+            if (isEdit && modal?.element) {
+                const pkgSelect = modal.element.querySelector('select[name="package_id"]');
+                const pkgGroup = pkgSelect?.closest('.rp-form-group');
+                if (pkgSelect && pkgGroup) {
+                    const previewBox = document.createElement('div');
+                    previewBox.id = 'memberPackageConversionPreview';
+                    previewBox.style.cssText = 'display:none;margin-top:0.55rem;padding:0.75rem 0.85rem;border-radius:12px;background:#EFF6FF;border:1px solid #BFDBFE;font-size:0.78rem;line-height:1.5;color:#1E3A8A';
+                    pkgGroup.appendChild(previewBox);
+
+                    const updateConversionPreview = () => {
+                        const nextPkgId = parseInt(pkgSelect.value || '0', 10);
+                        const oldPkgId = parseInt(member.package_id || '0', 10);
+                        const totalPaid = Number(member.total_paid || 0);
+                        const oldPaidDays = Number(member.paid_days || 0);
+                        const oldDaily = Number(member.daily_amount || 0);
+
+                        if (!nextPkgId || nextPkgId === oldPkgId || totalPaid <= 0) {
+                            previewBox.style.display = 'none';
+                            previewBox.innerHTML = '';
+                            return;
+                        }
+
+                        const nextPkg = (this.packages || []).find(p => Number(p.id) === nextPkgId);
+                        if (!nextPkg) {
+                            previewBox.style.display = 'none';
+                            return;
+                        }
+
+                        const nextDaily = Number(nextPkg.daily_payment || 0) > 0
+                            ? Number(nextPkg.daily_payment)
+                            : (Number(nextPkg.total_days || 0) > 0 ? Number(nextPkg.price || 0) / Number(nextPkg.total_days) : 0);
+
+                        if (nextDaily <= 0 || Math.abs(nextDaily - oldDaily) <= 0.0001) {
+                            previewBox.style.display = 'none';
+                            return;
+                        }
+
+                        const totalCents = Math.round(totalPaid * 100);
+                        const dailyCents = Math.round(nextDaily * 100);
+                        const newPaidDays = dailyCents > 0 ? Math.floor(totalCents / dailyCents) : 0;
+                        const remainder = dailyCents > 0 ? Math.round((totalCents % dailyCents)) / 100 : 0;
+                        const remainderNote = remainder > 0
+                            ? `<div style="margin-top:0.2rem;color:#9A3412">Sisa pecahan <strong>${formatRupiah(remainder)}</strong> tetap tersimpan di total bayar (otomatis terhitung saat pembayaran berikutnya).</div>`
+                            : '';
+
+                        previewBox.style.display = 'block';
+                        previewBox.innerHTML = `
+                            <div style="font-weight:800;margin-bottom:0.2rem">Konversi Hari Otomatis</div>
+                            <div>Uang sudah masuk: <strong>${formatRupiah(totalPaid)}</strong></div>
+                            <div>Tarif baru: <strong>${formatRupiah(nextDaily)}/hari</strong></div>
+                            <div>Hari/nomer: <strong>${oldPaidDays} hari</strong> &rarr; <strong style="color:#166534">${newPaidDays} hari</strong></div>
+                            ${remainderNote}
+                        `;
+                    };
+
+                    pkgSelect.addEventListener('change', updateConversionPreview);
+                    updateConversionPreview();
+                }
+            }
         },
 
         showPaymentForm(memberId) {
@@ -1801,16 +2136,17 @@ const AgenPages = {
                             const statusColor = p.is_deposited
                                 ? (p.deposit_status === 'verified' ? '#166534' : '#B45309')
                                 : '#B91C1C';
+                            const dayCountDisplay = Number(p.day_count ?? 0);
                             const canEditDayCount = !p.is_deposited;
                             const editActionHtml = canEditDayCount
-                                ? `<button type="button" class="agen-btn" style="padding:0.7rem 0.8rem;background:#DBEAFE;color:#1D4ED8;font-size:0.86rem;font-weight:800;border-radius:14px" onclick="AgenPages.members.showEditPaymentForm(${member.id}, ${p.id}, ${p.day_count || 1}, ${Number(p.amount || 0)}, false)">Ubah Hari</button>`
+                                ? `<button type="button" class="agen-btn" style="padding:0.7rem 0.8rem;background:#DBEAFE;color:#1D4ED8;font-size:0.86rem;font-weight:800;border-radius:14px" onclick="AgenPages.members.showEditPaymentForm(${member.id}, ${p.id}, ${dayCountDisplay || 1}, ${Number(p.amount || 0)}, false)">Ubah Hari</button>`
                                 : '<span style="font-size:0.72rem;color:#6B7280">Hari terkunci karena sudah masuk setoran</span>';
                             return `
                             <div style="border:1px solid #E5E7EB;border-radius:14px;padding:0.95rem;background:#FFFFFF;box-shadow:0 1px 2px rgba(15,23,42,0.04)">
                                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.75rem;margin-bottom:0.38rem">
                                     <div>
                                         <div style="font-size:1rem;font-weight:800;color:#111827">${formatDate(p.payment_date)}</div>
-                                        <div style="font-size:0.92rem;color:#6B7280">${p.day_count || 1} hari pembayaran</div>
+                                        <div style="font-size:0.92rem;color:#6B7280">${dayCountDisplay} hari pembayaran</div>
                                     </div>
                                     <div style="font-size:1.05rem;font-weight:800;color:#16A34A;text-align:right">${formatRupiah(p.amount)}</div>
                                 </div>
@@ -1853,6 +2189,8 @@ const AgenPages = {
     // ==========================================
     packages: {
         members: [],
+        packageProductMap: new Map(),
+        searchQuery: '',
 
         showProductsModal(packageName, productNames) {
             const products = String(productNames || '')
@@ -2016,6 +2354,88 @@ const AgenPages = {
             updateView();
         },
 
+        renderPackageGroups() {
+            const wrap = document.getElementById('agenPackagesListWrap');
+            const metaEl = document.getElementById('agenPackagesSearchMeta');
+            if (!wrap) return;
+
+            const members = Array.isArray(this.members) ? this.members : [];
+            const groupedPackages = {};
+            members.forEach((member) => {
+                const packageName = member.package_name || '-';
+                if (!groupedPackages[packageName]) {
+                    groupedPackages[packageName] = {
+                        packageId: Number(member.package_id || 0),
+                        members: []
+                    };
+                }
+                groupedPackages[packageName].members.push(member);
+            });
+
+            const allPackageNames = Object.keys(groupedPackages);
+            if (!allPackageNames.length) {
+                if (metaEl) metaEl.textContent = '';
+                wrap.innerHTML = RajaUI.emptyState('Belum ada data paket anggota.');
+                return;
+            }
+
+            const keyword = (this.searchQuery || '').trim().toLowerCase();
+            const filteredEntries = allPackageNames.map((packageName) => {
+                const group = groupedPackages[packageName];
+                const productNames = this.packageProductMap.get(Number(group.packageId)) || '';
+                if (!keyword) return { packageName, group, productNames };
+
+                const packageMatched = `${packageName} ${productNames}`.toLowerCase().includes(keyword);
+                const matchedMembers = packageMatched
+                    ? group.members
+                    : group.members.filter((m) => `${m.name || ''} ${m.reseller_name || ''}`.toLowerCase().includes(keyword));
+
+                if (!matchedMembers.length) return null;
+                return {
+                    packageName,
+                    group: { ...group, members: matchedMembers },
+                    productNames
+                };
+            }).filter(Boolean);
+
+            const totalShownMembers = filteredEntries.reduce((sum, item) => sum + item.group.members.length, 0);
+            if (metaEl) {
+                metaEl.textContent = keyword
+                    ? `Menampilkan ${totalShownMembers} anggota (${filteredEntries.length} paket)`
+                    : `${allPackageNames.length} paket • ${members.length} anggota`;
+            }
+
+            if (!filteredEntries.length) {
+                wrap.innerHTML = RajaUI.emptyState('Paket atau anggota tidak ditemukan untuk kata kunci tersebut.');
+                return;
+            }
+
+            wrap.innerHTML = filteredEntries.map(({ packageName, group, productNames }, idx) => `
+                <div style="padding:0.9rem;border:1px solid #E2E8F0;border-radius:14px;background:#FFFFFF;margin-bottom:0.75rem">
+                    <div style="display:flex;align-items:center;gap:0.48rem;flex-wrap:wrap;margin-bottom:0.5rem">
+                        <div style="font-size:0.9rem;font-weight:800;color:#111827">${String.fromCharCode(65 + idx)}. ${packageName} ${group.members.length} orang</div>
+                        <button type="button" class="agen-btn" style="width:auto;min-height:28px;padding:0.28rem 0.52rem;background:#EFF6FF;color:#1D4ED8;font-size:0.7rem;font-weight:800;border-radius:7px" onclick='AgenPages.packages.showProductsModal(${JSON.stringify(packageName)}, ${JSON.stringify(productNames)})'>Lihat Produk</button>
+                    </div>
+                    <ol style="margin:0;padding-left:1.4rem;color:#475569;font-size:0.82rem;line-height:1.6;list-style:decimal">
+                        ${group.members.map((member) => `
+                            <li style="margin-bottom:0.38rem">
+                                <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap">
+                                    <span style="font-weight:600;color:#334155">
+                                        ${member.name || '-'}
+                                        ${String(member.reseller_name || '').trim() ? `<span style="display:inline-flex;align-items:center;margin-left:0.35rem;padding:0.12rem 0.45rem;border-radius:999px;background:#EEF2FF;border:1px solid #C7D2FE;color:#3730A3;font-size:0.68rem;font-weight:700">Reseller: ${String(member.reseller_name).trim()}</span>` : ''}
+                                    </span>
+                                    <div style="display:flex;align-items:center;gap:0.45rem">
+                                        <button type="button" class="agen-btn" style="width:auto;min-height:34px;padding:0.38rem 0.62rem;background:#FEE2E2;color:#B91C1C;font-size:0.73rem;font-weight:800;border-radius:9px" onclick="AgenPages.packages.showPaymentModal(${Number(member.id)})">Pembayaran..</button>
+                                        <button type="button" class="agen-btn" style="width:auto;min-height:34px;padding:0.38rem 0.62rem;background:#EFF6FF;color:#1D4ED8;font-size:0.73rem;font-weight:800;border-radius:9px" onclick="AgenPages.members.showHistory(${Number(member.id)})">Riwayat</button>
+                                    </div>
+                                </div>
+                            </li>
+                        `).join('')}
+                    </ol>
+                </div>
+            `).join('');
+        },
+
         async load() {
             const content = document.getElementById('appContent');
             content.innerHTML = '<div class="animate-fade-in"><p style="color:#9CA3AF;text-align:center;padding:2rem">Memuat rekap paket...</p></div>';
@@ -2032,52 +2452,36 @@ const AgenPages = {
 
             const members = Array.isArray(memberResult.data?.members) ? memberResult.data.members : [];
             const packageList = Array.isArray(packageResult.data) ? packageResult.data : [];
-            const packageProductMap = new Map(
+            this.packageProductMap = new Map(
                 packageList.map((pkg) => [Number(pkg.id), String(pkg.product_names || '')])
             );
-
             this.members = members;
-            const groupedPackages = {};
-            members.forEach((member) => {
-                const packageName = member.package_name || '-';
-                if (!groupedPackages[packageName]) {
-                    groupedPackages[packageName] = {
-                        packageId: Number(member.package_id || 0),
-                        members: []
-                    };
-                }
-                groupedPackages[packageName].members.push(member);
-            });
-            const packageNames = Object.keys(groupedPackages);
 
             content.innerHTML = `
                 <div class="animate-fade-in">
                     <div class="section-card">
-                        <h3 class="section-title">Rekap Data Paket Parcel</h3>
-                        ${packageNames.length === 0 ? RajaUI.emptyState('Belum ada data paket anggota.') : packageNames.map((packageName, idx) => `
-                            <div style="padding:0.9rem;border:1px solid #E2E8F0;border-radius:14px;background:#FFFFFF;margin-bottom:0.75rem">
-                                <div style="display:flex;align-items:center;gap:0.48rem;flex-wrap:wrap;margin-bottom:0.5rem">
-                                    <div style="font-size:0.9rem;font-weight:800;color:#111827">${String.fromCharCode(65 + idx)}. ${packageName} ${groupedPackages[packageName].members.length} orang</div>
-                                    <button type="button" class="agen-btn" style="width:auto;min-height:28px;padding:0.28rem 0.52rem;background:#EFF6FF;color:#1D4ED8;font-size:0.7rem;font-weight:800;border-radius:7px" onclick='AgenPages.packages.showProductsModal(${JSON.stringify(packageName)}, ${JSON.stringify(packageProductMap.get(Number(groupedPackages[packageName].packageId)) || '')})'>Lihat Produk</button>
-                                </div>
-                                <ol style="margin:0;padding-left:1.4rem;color:#475569;font-size:0.82rem;line-height:1.6;list-style:decimal">
-                                    ${groupedPackages[packageName].members.map((member) => `
-                                        <li style="margin-bottom:0.38rem">
-                                            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap">
-                                                <span style="font-weight:600;color:#334155">${member.name || '-'}</span>
-                                                <div style="display:flex;align-items:center;gap:0.45rem">
-                                                    <button type="button" class="agen-btn" style="width:auto;min-height:34px;padding:0.38rem 0.62rem;background:#FEE2E2;color:#B91C1C;font-size:0.73rem;font-weight:800;border-radius:9px" onclick="AgenPages.packages.showPaymentModal(${Number(member.id)})">Pembayaran..</button>
-                                                    <button type="button" class="agen-btn" style="width:auto;min-height:34px;padding:0.38rem 0.62rem;background:#EFF6FF;color:#1D4ED8;font-size:0.73rem;font-weight:800;border-radius:9px" onclick="AgenPages.members.showHistory(${Number(member.id)})">Riwayat</button>
-                                                </div>
-                                            </div>
-                                        </li>
-                                    `).join('')}
-                                </ol>
-                            </div>
-                        `).join('')}
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap;margin-bottom:0.85rem">
+                            <h3 class="section-title" style="margin:0">Rekap Data Paket Parcel</h3>
+                            <span id="agenPackagesSearchMeta" class="rp-search-meta"></span>
+                        </div>
+                        <div class="rp-search-wrap full" style="margin-bottom:0.85rem">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input type="search" id="searchAgenPackages" class="rp-search-input" placeholder="Cari nama paket, produk, atau nama anggota...">
+                        </div>
+                        <div id="agenPackagesListWrap"></div>
                     </div>
                 </div>
             `;
+
+            const searchInput = document.getElementById('searchAgenPackages');
+            if (searchInput) {
+                searchInput.value = this.searchQuery || '';
+                searchInput.addEventListener('input', (e) => {
+                    this.searchQuery = e.target.value || '';
+                    this.renderPackageGroups();
+                });
+            }
+            this.renderPackageGroups();
         }
     },
 
@@ -2149,6 +2553,21 @@ const AgenPages = {
                             </div>
                             <button type="submit" class="agen-btn" style="background:linear-gradient(135deg,#F59E0B,#D97706);color:white" id="btnChangePass">Ubah Password</button>
                         </form>
+                    </div>
+
+                    <!-- Push Notification (Background) -->
+                    <div class="section-card">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.55rem">
+                            <h3 class="section-title" style="margin:0">Notifikasi Push</h3>
+                            <span id="agenPushStatusBadge" class="rp-badge rp-badge-info">Memeriksa...</span>
+                        </div>
+                        <p style="font-size:0.78rem;color:#6B7280;line-height:1.5;margin-bottom:0.85rem">
+                            Aktifkan agar notifikasi verifikasi setoran dari Owner tetap masuk ke HP meskipun aplikasi ditutup.
+                        </p>
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.55rem">
+                            <button type="button" class="agen-btn agen-btn-primary" id="btnEnableAgenPush" style="min-height:42px;padding:0.6rem 0.75rem;font-size:0.82rem">Aktifkan</button>
+                            <button type="button" class="agen-btn" id="btnTestAgenPush" style="min-height:42px;padding:0.6rem 0.75rem;font-size:0.82rem;background:#EFF6FF;color:#1D4ED8">Tes Push</button>
+                        </div>
                     </div>
 
                     <!-- Logout -->
@@ -2232,9 +2651,50 @@ const AgenPages = {
                 }
             });
 
+            // Push notification controls
+            const refreshAgenPushBadge = async () => {
+                const badge = document.getElementById('agenPushStatusBadge');
+                if (!badge) return;
+                const st = await RajaUI.getPushStatus();
+                if (!st.supported) {
+                    badge.className = 'rp-badge rp-badge-danger';
+                    badge.textContent = 'Tidak Didukung';
+                } else if (st.subscribed) {
+                    badge.className = 'rp-badge rp-badge-success';
+                    badge.textContent = 'Aktif';
+                } else if (st.permission === 'denied') {
+                    badge.className = 'rp-badge rp-badge-danger';
+                    badge.textContent = 'Diblokir';
+                } else {
+                    badge.className = 'rp-badge rp-badge-warning';
+                    badge.textContent = 'Belum Aktif';
+                }
+            };
+            refreshAgenPushBadge();
+
+            document.getElementById('btnEnableAgenPush')?.addEventListener('click', async () => {
+                const res = await RajaUI.initWebPush({ prompt: true });
+                await refreshAgenPushBadge();
+                if (res.ok) {
+                    RajaUI.toast('Notifikasi push aktif!', 'success');
+                } else if (res.reason === 'denied') {
+                    RajaUI.error('Izin notifikasi diblokir. Aktifkan di pengaturan browser/HP Anda.');
+                } else if (res.reason === 'insecure_context') {
+                    RajaUI.error('Push notification membutuhkan HTTPS (SSL) atau localhost.');
+                } else {
+                    RajaUI.error('Gagal mengaktifkan notifikasi (' + res.reason + ').');
+                }
+            });
+
+            document.getElementById('btnTestAgenPush')?.addEventListener('click', async function() {
+                await RajaUI.sendTestPush(this);
+                await refreshAgenPushBadge();
+            });
+
             // Logout
             document.getElementById('btnLogoutAgen').addEventListener('click', () => {
-                RajaUI.confirm('Yakin ingin keluar?', () => {
+                RajaUI.confirm('Yakin ingin keluar?', async () => {
+                    await RajaUI.unsubscribeWebPush();
                     API.logout();
                     window.location.href = API.path('/agen/login.html');
                 });

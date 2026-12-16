@@ -6,6 +6,8 @@
 
 const RajaUI = {
     serviceWorkerRegistration: null,
+    isWebPushSubscribed: false,
+    _webPushInitPromise: null,
     appPath(pathname = '/') {
         if (typeof API !== 'undefined' && typeof API.path === 'function') {
             return API.path(pathname);
@@ -261,6 +263,165 @@ const RajaUI = {
             console.warn('Notification permission failed', error);
             return 'denied';
         }
+    },
+
+    urlBase64ToUint8Array(base64String) {
+        const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+        const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const rawData = window.atob(base64);
+        const outputArray = new Uint8Array(rawData.length);
+        for (let i = 0; i < rawData.length; i += 1) {
+            outputArray[i] = rawData.charCodeAt(i);
+        }
+        return outputArray;
+    },
+
+    isSameUint8Array(a, b) {
+        if (!a || !b || a.length !== b.length) return false;
+        for (let i = 0; i < a.length; i += 1) {
+            if (a[i] !== b[i]) return false;
+        }
+        return true;
+    },
+
+    async getPushStatus() {
+        const supported = ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+        if (!supported) {
+            return { supported: false, permission: 'unsupported', subscribed: false };
+        }
+        const permission = Notification.permission;
+        let subscribed = false;
+        try {
+            const reg = await navigator.serviceWorker.ready;
+            const sub = await reg.pushManager.getSubscription();
+            subscribed = !!sub && permission === 'granted';
+        } catch (error) {
+            subscribed = false;
+        }
+        this.isWebPushSubscribed = subscribed;
+        return { supported: true, permission, subscribed };
+    },
+
+    async initWebPush(options = {}) {
+        const prompt = !!options.prompt;
+        if (typeof API === 'undefined' || !API.isLoggedIn()) {
+            return { ok: false, reason: 'not_logged_in' };
+        }
+        if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+            return { ok: false, reason: 'unsupported' };
+        }
+        if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+            return { ok: false, reason: 'insecure_context' };
+        }
+
+        let permission = Notification.permission;
+        if (permission === 'default' && prompt) {
+            permission = await this.requestNotificationPermission();
+        }
+        if (permission !== 'granted') {
+            this.isWebPushSubscribed = false;
+            return { ok: false, reason: permission };
+        }
+
+        if (this._webPushInitPromise) {
+            return this._webPushInitPromise;
+        }
+
+        this._webPushInitPromise = (async () => {
+            try {
+                await this.ensureServiceWorker();
+                const reg = await navigator.serviceWorker.ready;
+                if (!reg || !reg.pushManager) {
+                    return { ok: false, reason: 'no_push_manager' };
+                }
+
+                const keyRes = await API.get('/push/vapid-key.php');
+                if (!keyRes?.success || !keyRes?.data?.public_key) {
+                    return { ok: false, reason: 'vapid_key_failed' };
+                }
+
+                const serverKeyUint8 = this.urlBase64ToUint8Array(keyRes.data.public_key);
+                let subscription = await reg.pushManager.getSubscription();
+
+                if (subscription && subscription.options && subscription.options.applicationServerKey) {
+                    const currentKey = new Uint8Array(subscription.options.applicationServerKey);
+                    if (!this.isSameUint8Array(currentKey, serverKeyUint8)) {
+                        await subscription.unsubscribe().catch(() => {});
+                        subscription = null;
+                    }
+                }
+
+                if (!subscription) {
+                    subscription = await reg.pushManager.subscribe({
+                        userVisibleOnly: true,
+                        applicationServerKey: serverKeyUint8
+                    });
+                }
+
+                const subJson = typeof subscription.toJSON === 'function' ? subscription.toJSON() : null;
+                if (!subJson || !subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) {
+                    return { ok: false, reason: 'invalid_subscription' };
+                }
+
+                const saveRes = await API.post('/push/subscribe.php', {
+                    endpoint: subJson.endpoint,
+                    keys: subJson.keys
+                });
+
+                this.isWebPushSubscribed = !!saveRes?.success;
+                return { ok: !!saveRes?.success, reason: saveRes?.success ? 'subscribed' : (saveRes?.message || 'save_failed') };
+            } catch (error) {
+                console.warn('Web Push init failed:', error);
+                this.isWebPushSubscribed = false;
+                return { ok: false, reason: error?.message || 'error' };
+            } finally {
+                this._webPushInitPromise = null;
+            }
+        })();
+
+        return this._webPushInitPromise;
+    },
+
+    async unsubscribeWebPush() {
+        try {
+            if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+            const reg = await navigator.serviceWorker.ready;
+            const subscription = await reg?.pushManager?.getSubscription();
+            if (!subscription) return;
+
+            const endpoint = subscription.endpoint;
+            if (typeof API !== 'undefined' && API.isLoggedIn() && endpoint) {
+                await API.post('/push/unsubscribe.php', { endpoint }).catch(() => {});
+            }
+            await subscription.unsubscribe().catch(() => {});
+            this.isWebPushSubscribed = false;
+        } catch (error) {
+            console.warn('Web Push unsubscribe failed:', error);
+        }
+    },
+
+    async sendTestPush(btn = null) {
+        const initRes = await this.initWebPush({ prompt: true });
+        if (!initRes.ok) {
+            if (initRes.reason === 'denied') {
+                this.error('Izin notifikasi diblokir di browser/HP Anda. Aktifkan izin notifikasi di pengaturan situs terlebih dahulu.');
+            } else if (initRes.reason === 'insecure_context') {
+                this.error('Push notification background wajib dijalankan di HTTPS (domain dengan SSL) atau localhost.');
+            } else if (initRes.reason === 'unsupported') {
+                this.error('Browser ini belum mendukung Web Push Notification.');
+            } else {
+                this.error('Gagal mengaktifkan push notification (' + initRes.reason + ').');
+            }
+            return false;
+        }
+
+        const res = await API.post('/push/test.php', {}, btn);
+        if (res.success) {
+            this.toast(res.message || 'Tes push notification dikirim!', 'success');
+            return true;
+        }
+        this.error(res.message || 'Gagal mengirim tes push notification');
+        return false;
     },
 
     async notify(options = {}) {

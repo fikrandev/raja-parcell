@@ -4,6 +4,35 @@
 
 window.OwnerPages = window.OwnerPages || {};
 window.OwnerPages.expenses = {
+    rows: [],
+    searchQuery: '',
+    selectedType: '', // '' | 'in' | 'out'
+
+    getFilteredRows(sourceRows = null) {
+        const baseRows = Array.isArray(sourceRows) ? sourceRows : (this.rows || []);
+        const typeFilter = this.selectedType || '';
+        const keyword = (this.searchQuery || '').trim().toLowerCase();
+
+        return baseRows.filter((exp) => {
+            if (typeFilter && exp.transaction_type !== typeFilter) {
+                return false;
+            }
+            if (!keyword) return true;
+
+            const typeLabel = exp.transaction_type === 'in' ? 'uang masuk' : 'uang keluar';
+            const amountStr = String(exp.amount || '');
+            const haystack = [
+                exp.description,
+                exp.transaction_date || exp.expense_date,
+                formatDate(exp.transaction_date || exp.expense_date),
+                typeLabel,
+                amountStr,
+                formatRupiah(exp.amount || 0)
+            ].filter(Boolean).join(' ').toLowerCase();
+            return haystack.includes(keyword);
+        });
+    },
+
     async ensureExcelLib() {
         if (window.ExcelJS) return true;
         await new Promise((resolve, reject) => {
@@ -55,8 +84,11 @@ window.OwnerPages.expenses = {
     async exportExcel() {
         const btn = document.getElementById('btnExportExpenseExcel');
         const month = document.getElementById('filterExpMonth')?.value || '';
+        const type = this.selectedType || '';
+        const keyword = (this.searchQuery || '').trim();
         const query = new URLSearchParams();
         if (month) query.set('month', month);
+        if (type) query.set('type', type);
         const queryString = query.toString();
 
         try {
@@ -79,8 +111,11 @@ window.OwnerPages.expenses = {
                 return;
             }
 
-            const rows = Array.isArray(financeResult.data) ? financeResult.data : [];
+            const rawRows = Array.isArray(financeResult.data) ? financeResult.data : [];
+            const rows = this.getFilteredRows(rawRows);
             const summary = financeResult.summary || {};
+            const filteredIn = rows.reduce((sum, r) => sum + Number(r.money_in || 0), 0);
+            const filteredOut = rows.reduce((sum, r) => sum + Number(r.money_out || 0), 0);
             const settings = settingsResult.success ? (settingsResult.data || {}) : {};
             const businessName = (settings.business_name || 'Raja Parcel').trim();
             const logoDataUrl = await this.getImageAsDataUrl(settings.logo || '');
@@ -108,6 +143,13 @@ window.OwnerPages.expenses = {
                 sheet.addImage(imageId, 'A1:B4');
             }
 
+            const typeText = type === 'in' ? 'Uang Masuk' : (type === 'out' ? 'Uang Keluar' : 'Semua Transaksi');
+            const filterNotes = [
+                month ? `Periode: ${getMonthName(month)}` : 'Periode: Semua',
+                `Jenis: ${typeText}`,
+                keyword ? `Cari: "${keyword}"` : ''
+            ].filter(Boolean).join(' | ');
+
             sheet.mergeCells('C1:F1');
             sheet.getCell('C1').value = businessName;
             sheet.getCell('C1').font = { name: 'Calibri', size: 18, bold: true };
@@ -118,11 +160,13 @@ window.OwnerPages.expenses = {
             sheet.getCell('C2').font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FF1D4ED8' } };
 
             sheet.mergeCells('C3:F3');
-            sheet.getCell('C3').value = month ? `Periode: ${getMonthName(month)}` : 'Periode: Semua';
+            sheet.getCell('C3').value = filterNotes;
             sheet.getCell('C3').font = { name: 'Calibri', size: 10, color: { argb: 'FF475569' } };
 
             sheet.mergeCells('A5:F5');
-            sheet.getCell('A5').value = `Saldo Awal: ${formatRupiah(summary.opening_balance || 0)} | Total Masuk: ${formatRupiah(summary.total_in || 0)} | Total Keluar: ${formatRupiah(summary.total_out || 0)} | Saldo Akhir: ${formatRupiah(summary.balance || 0)}`;
+            sheet.getCell('A5').value = keyword
+                ? `Hasil Pencarian (${rows.length} transaksi) | Total Masuk: ${formatRupiah(filteredIn)} | Total Keluar: ${formatRupiah(filteredOut)}`
+                : `Saldo Awal: ${formatRupiah(summary.opening_balance || 0)} | Total Masuk: ${formatRupiah(summary.total_in || 0)} | Total Keluar: ${formatRupiah(summary.total_out || 0)} | Saldo Akhir: ${formatRupiah(summary.balance || 0)}`;
             sheet.getCell('A5').font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
             sheet.getCell('A5').alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
             sheet.getRow(5).height = 22;
@@ -236,11 +280,34 @@ window.OwnerPages.expenses = {
                             </button>
                         </div>
                     </div>
+                    <div style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-bottom:0.85rem" id="expenseTypeTabs">
+                        <button type="button" class="btn-secondary btn-sm" data-exp-type="" style="border:1.5px solid #DC2626;background:#FEF2F2;color:#B91C1C;font-weight:700">
+                            Semua Transaksi
+                        </button>
+                        <button type="button" class="btn-secondary btn-sm" data-exp-type="in" style="border:1.5px solid #E5E7EB">
+                            Uang Masuk
+                        </button>
+                        <button type="button" class="btn-secondary btn-sm" data-exp-type="out" style="border:1.5px solid #E5E7EB">
+                            Uang Keluar
+                        </button>
+                    </div>
                     <div class="filter-bar">
+                        <div class="rp-search-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input type="search" id="searchExpenses" class="rp-search-input" placeholder="Cari keterangan uang masuk / keluar...">
+                        </div>
+                        <select class="filter-input" id="filterExpType">
+                            <option value="">Semua Jenis</option>
+                            <option value="in">Uang Masuk</option>
+                            <option value="out">Uang Keluar</option>
+                        </select>
                         <input type="month" class="filter-input" id="filterExpMonth">
                         <button class="btn-primary btn-sm" id="btnFilterExp">Filter</button>
+                        <button type="button" class="btn-secondary btn-sm" id="btnResetExpFilter">Reset</button>
+                        <span id="expensesSearchMeta" class="rp-search-meta" style="margin-left:auto"></span>
                     </div>
                     <div id="expenseSummary" style="margin-bottom:1rem"></div>
+                    <div id="expensesFilteredSummary" style="display:none;margin-bottom:0.85rem"></div>
                     <div class="rp-table-wrap">
                         <table class="rp-table">
                             <thead>
@@ -260,9 +327,70 @@ window.OwnerPages.expenses = {
             </div>
         `;
 
+        this.searchQuery = '';
+        this.selectedType = '';
+
+        const syncTypeUI = (nextType) => {
+            this.selectedType = nextType || '';
+            const selectEl = document.getElementById('filterExpType');
+            if (selectEl) selectEl.value = this.selectedType;
+
+            document.querySelectorAll('[data-exp-type]').forEach((btn) => {
+                const val = btn.getAttribute('data-exp-type') || '';
+                const isActive = val === this.selectedType;
+                if (isActive) {
+                    if (val === 'in') {
+                        btn.style.border = '1.5px solid #16A34A';
+                        btn.style.background = '#ECFDF5';
+                        btn.style.color = '#166534';
+                    } else if (val === 'out') {
+                        btn.style.border = '1.5px solid #DC2626';
+                        btn.style.background = '#FEF2F2';
+                        btn.style.color = '#B91C1C';
+                    } else {
+                        btn.style.border = '1.5px solid #DC2626';
+                        btn.style.background = '#FEF2F2';
+                        btn.style.color = '#B91C1C';
+                    }
+                    btn.style.fontWeight = '700';
+                } else {
+                    btn.style.border = '1.5px solid #E5E7EB';
+                    btn.style.background = '#F3F4F6';
+                    btn.style.color = '#374151';
+                    btn.style.fontWeight = '600';
+                }
+            });
+            this.renderTable();
+        };
+
         document.getElementById('btnAddExpense').addEventListener('click', () => this.showForm());
         document.getElementById('btnExportExpenseExcel').addEventListener('click', () => this.exportExcel());
         document.getElementById('btnFilterExp').addEventListener('click', () => this.fetchData());
+        document.getElementById('filterExpMonth').addEventListener('change', () => this.fetchData());
+        document.getElementById('filterExpType').addEventListener('change', (e) => {
+            syncTypeUI(e.target.value || '');
+        });
+        document.querySelectorAll('[data-exp-type]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                syncTypeUI(btn.getAttribute('data-exp-type') || '');
+            });
+        });
+        document.getElementById('btnResetExpFilter').addEventListener('click', () => {
+            const monthEl = document.getElementById('filterExpMonth');
+            const searchEl = document.getElementById('searchExpenses');
+            const monthWasSet = !!(monthEl && monthEl.value);
+            if (monthEl) monthEl.value = '';
+            if (searchEl) searchEl.value = '';
+            this.searchQuery = '';
+            syncTypeUI('');
+            if (monthWasSet) {
+                this.fetchData();
+            }
+        });
+        document.getElementById('searchExpenses').addEventListener('input', (e) => {
+            this.searchQuery = e.target.value || '';
+            this.renderTable();
+        });
         this.fetchData();
     },
 
@@ -278,6 +406,7 @@ window.OwnerPages.expenses = {
         const summaryEl = document.getElementById('expenseSummary');
 
         if (!result.success) {
+            this.rows = [];
             tbody.innerHTML = `<tr><td colspan="6">${RajaUI.emptyState('Gagal memuat data')}</td></tr>`;
             return;
         }
@@ -309,12 +438,69 @@ window.OwnerPages.expenses = {
             </div>
         `;
 
-        if (!result.data || result.data.length === 0) {
+        this.rows = Array.isArray(result.data) ? result.data : [];
+        this.renderTable();
+    },
+
+    renderTable() {
+        const tbody = document.getElementById('expensesBody');
+        const metaEl = document.getElementById('expensesSearchMeta');
+        const filteredSummaryEl = document.getElementById('expensesFilteredSummary');
+        if (!tbody) return;
+
+        if (!this.rows.length) {
+            if (metaEl) metaEl.textContent = '';
+            if (filteredSummaryEl) filteredSummaryEl.style.display = 'none';
             tbody.innerHTML = `<tr><td colspan="6">${RajaUI.emptyState('Tidak ada data keuangan')}</td></tr>`;
             return;
         }
 
-        tbody.innerHTML = result.data.map((exp, i) => {
+        const keyword = (this.searchQuery || '').trim();
+        const typeFilter = this.selectedType || '';
+        const isFiltering = !!(keyword || typeFilter);
+        const filtered = this.getFilteredRows(this.rows);
+
+        const filteredIn = filtered.reduce((sum, exp) => sum + Number(exp.money_in || 0), 0);
+        const filteredOut = filtered.reduce((sum, exp) => sum + Number(exp.money_out || 0), 0);
+
+        if (metaEl) {
+            metaEl.textContent = isFiltering
+                ? `Menampilkan ${filtered.length} dari ${this.rows.length} transaksi`
+                : `Total ${this.rows.length} transaksi`;
+        }
+
+        if (filteredSummaryEl) {
+            if (isFiltering) {
+                const labelParts = [];
+                if (typeFilter === 'in') labelParts.push('Filter: Uang Masuk');
+                if (typeFilter === 'out') labelParts.push('Filter: Uang Keluar');
+                if (keyword) labelParts.push(`Pencarian: "${keyword}"`);
+
+                const totalText = typeFilter === 'in'
+                    ? `Total Uang Masuk: <strong style="color:#166534">${formatRupiah(filteredIn)}</strong>`
+                    : (typeFilter === 'out'
+                        ? `Total Uang Keluar: <strong style="color:#B91C1C">${formatRupiah(filteredOut)}</strong>`
+                        : `Masuk: <strong style="color:#166534">${formatRupiah(filteredIn)}</strong> &bull; Keluar: <strong style="color:#B91C1C">${formatRupiah(filteredOut)}</strong>`);
+
+                filteredSummaryEl.style.display = 'block';
+                filteredSummaryEl.innerHTML = `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;padding:0.7rem 0.95rem;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;font-size:0.84rem;color:#334155">
+                        <div><strong>${labelParts.join(' • ')}</strong> (${filtered.length} transaksi)</div>
+                        <div>${totalText}</div>
+                    </div>
+                `;
+            } else {
+                filteredSummaryEl.style.display = 'none';
+                filteredSummaryEl.innerHTML = '';
+            }
+        }
+
+        if (!filtered.length) {
+            tbody.innerHTML = `<tr><td colspan="6">${RajaUI.emptyState('Transaksi tidak ditemukan untuk filter/kata kunci tersebut')}</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = filtered.map((exp, i) => {
             const moneyIn = Number(exp.money_in || 0);
             const moneyOut = Number(exp.money_out || 0);
             const isAuto = Boolean(exp.is_auto);

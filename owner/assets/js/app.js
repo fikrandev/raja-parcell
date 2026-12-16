@@ -50,12 +50,15 @@
                 const newItems = pendingCount - previousCount;
                 const body = `${newItems} pembayaran baru masuk dan menunggu verifikasi.`;
                 RajaUI.toast(body, 'info', 4500);
-                await RajaUI.notify({
-                    title: 'Pembayaran Baru Masuk',
-                    body,
-                    tag: 'owner-payment-pending',
-                    data: { url: API.path('/owner/index.html#payments') }
-                });
+                // Hindari notifikasi dobel jika real background Web Push sudah aktif
+                if (!RajaUI.isWebPushSubscribed) {
+                    await RajaUI.notify({
+                        title: 'Pembayaran Baru Masuk',
+                        body,
+                        tag: 'owner-payment-pending',
+                        data: { url: API.path('/owner/index.html#payments') }
+                    });
+                }
             }
         },
 
@@ -71,7 +74,9 @@
 
     window.OwnerApp = OwnerApp;
 
-    const requestPermissionOnce = () => RajaUI.requestNotificationPermission();
+    // Sync background Web Push subscription automatically
+    RajaUI.initWebPush({ prompt: false });
+    const requestPermissionOnce = () => RajaUI.initWebPush({ prompt: true });
     window.addEventListener('click', requestPermissionOnce, { once: true });
     window.addEventListener('touchstart', requestPermissionOnce, { once: true });
 
@@ -141,7 +146,8 @@
 
     // Logout
     document.getElementById('btnLogout').addEventListener('click', () => {
-        RajaUI.confirm('Apakah Anda yakin ingin keluar?', () => {
+        RajaUI.confirm('Apakah Anda yakin ingin keluar?', async () => {
+            await RajaUI.unsubscribeWebPush();
             API.logout();
             window.location.href = API.path('/owner/login.html');
         });

@@ -68,7 +68,7 @@ $stmt = $db->prepare("
     WHERE m.agent_id = ?
     GROUP BY
         m.id, m.name, m.phone, m.status, m.daily_amount, m.target_days, m.target_total, m.start_date, pp.name
-    ORDER BY m.created_at DESC
+    ORDER BY LOWER(TRIM(m.name)) ASC, m.name ASC, m.id ASC
 ");
 $stmt->execute([$agentId]);
 $members = $stmt->fetchAll();

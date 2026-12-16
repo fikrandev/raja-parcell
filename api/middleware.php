@@ -98,11 +98,28 @@ function getAuthUser() {
     }
 
     $payload = verifyJWT($matches[1]);
-    if (!$payload) {
+    if (!$payload || empty($payload['id'])) {
         http_response_code(401);
         echo json_encode(['success' => false, 'message' => 'Token tidak valid atau expired']);
         exit;
     }
+
+    // Ensure account still exists and is active (handles deleted/deactivated accounts immediately)
+    $db = getDB();
+    $stmt = $db->prepare("SELECT id, username, name, role, status FROM users WHERE id = ? LIMIT 1");
+    $stmt->execute([intval($payload['id'])]);
+    $dbUser = $stmt->fetch();
+
+    if (!$dbUser || $dbUser['status'] !== 'active') {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'message' => 'Akun tidak ditemukan atau sudah dinonaktifkan']);
+        exit;
+    }
+
+    $payload['id'] = intval($dbUser['id']);
+    $payload['username'] = $dbUser['username'];
+    $payload['name'] = $dbUser['name'];
+    $payload['role'] = $dbUser['role'];
 
     return $payload;
 }

@@ -30,6 +30,7 @@ $stmt = $db->prepare("
         m.agent_id,
         m.package_id,
         m.name,
+        m.reseller_name,
         m.phone,
         m.region_name,
         m.address,
@@ -56,10 +57,10 @@ $stmt = $db->prepare("
     LEFT JOIN member_payments mp ON mp.member_id = m.id
     WHERE m.agent_id = ? $statusWhere
     GROUP BY
-        m.id, m.agent_id, m.package_id, m.name, m.phone, m.region_name, m.address,
+        m.id, m.agent_id, m.package_id, m.name, m.reseller_name, m.phone, m.region_name, m.address,
         m.daily_amount, m.target_days, m.target_total, m.start_date, m.status, m.created_at,
         pp.name, pp.daily_payment, pp.total_days, pp.safe_point, pp.price
-    ORDER BY m.created_at DESC
+    ORDER BY LOWER(TRIM(m.name)) ASC, m.name ASC, m.id ASC
 ");
 $stmt->execute([$user['id']]);
 $members = $stmt->fetchAll();
@@ -101,9 +102,21 @@ foreach ($members as &$member) {
     $remainingDays = $targetDays > 0 ? max(0, $targetDays - $paidDays) : 0;
     $percentage = $targetTotal > 0 ? round(($totalPaid / $targetTotal) * 100, 1) : 0;
 
+    $safePoint = intval($member['package_safe_point'] ?? 70);
+    $isLunas = $targetDays > 0 && $paidDays >= $targetDays;
+    $isSafe = $paidDays >= $safePoint;
+    $safeExtraDays = (!$isLunas && $isSafe) ? max(0, $paidDays - $safePoint) : 0;
+    $safeExtraAmount = (!$isLunas && $isSafe && $dailyAmount > 0)
+        ? round($safeExtraDays * $dailyAmount, 2)
+        : 0.0;
+
     $member['daily_amount'] = $dailyAmount;
     $member['target_days'] = $targetDays;
-    $member['package_safe_point'] = intval($member['package_safe_point'] ?? 70);
+    $member['package_safe_point'] = $safePoint;
+    $member['is_lunas'] = $isLunas;
+    $member['is_safe'] = $isSafe;
+    $member['safe_extra_days'] = $safeExtraDays;
+    $member['safe_extra_amount'] = $safeExtraAmount;
     $member['target_total'] = $targetTotal;
     $member['total_paid'] = $totalPaid;
     $member['paid_days'] = $paidDays;
@@ -145,11 +158,23 @@ $stmt = $db->query("
 ");
 $packages = $stmt->fetchAll();
 
+$stmt = $db->prepare("
+    SELECT DISTINCT TRIM(reseller_name) AS reseller_name
+    FROM agent_members
+    WHERE agent_id = ?
+      AND reseller_name IS NOT NULL
+      AND TRIM(reseller_name) != ''
+    ORDER BY LOWER(TRIM(reseller_name)) ASC
+");
+$stmt->execute([$user['id']]);
+$resellers = $stmt->fetchAll(PDO::FETCH_COLUMN);
+
 jsonResponse([
     'success' => true,
     'data' => [
         'members' => $members,
         'packages' => $packages,
+        'resellers' => $resellers,
         'summary' => $summary
     ]
 ]);

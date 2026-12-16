@@ -4,6 +4,9 @@
 
 window.OwnerPages = window.OwnerPages || {};
 window.OwnerPages.dashboard = {
+    hppProducts: [],
+    hppSearchQuery: '',
+
     async load() {
         const content = document.getElementById('pageContent');
         content.innerHTML = `<div class="animate-fade-in"><p style="color:#9CA3AF">Memuat dashboard...</p></div>`;
@@ -108,6 +111,37 @@ window.OwnerPages.dashboard = {
                     </div>
                 </div>
 
+                <!-- HPP Produk (Khusus Owner) -->
+                <div class="data-card" style="animation-delay:0.42s">
+                    <div class="data-card-header" style="flex-wrap:wrap;gap:0.75rem">
+                        <div>
+                            <h3 class="data-card-title">HPP Produk</h3>
+                            <p style="font-size:0.78rem;color:#6B7280;margin:0.2rem 0 0">Rincian HPP produk per jenis paket (hanya tampil di sistem Owner)</p>
+                        </div>
+                        <a href="#products" class="btn-secondary btn-sm">Atur HPP Produk</a>
+                    </div>
+                    <div class="filter-bar" style="justify-content:space-between">
+                        <div class="rp-search-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input type="search" id="searchDashboardHpp" class="rp-search-input" placeholder="Cari jenis paket atau nama produk...">
+                        </div>
+                        <span id="dashboardHppMeta" class="rp-search-meta"></span>
+                    </div>
+                    <div class="rp-table-wrap">
+                        <table class="rp-table">
+                            <thead>
+                                <tr>
+                                    <th>No</th>
+                                    <th>Jenis Paket</th>
+                                    <th>Nama Produk</th>
+                                    <th>HPP</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dashboardHppBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
                 <!-- Recent Agents -->
                 <div class="data-card" style="animation-delay:0.45s">
                     <div class="data-card-header">
@@ -127,9 +161,97 @@ window.OwnerPages.dashboard = {
         `;
 
         // Render chart (simple CSS bars)
+        this.hppProducts = Array.isArray(d.hpp_products) ? d.hpp_products : [];
+        this.hppSearchQuery = '';
+        const hppSearchEl = document.getElementById('searchDashboardHpp');
+        if (hppSearchEl) {
+            hppSearchEl.addEventListener('input', (e) => {
+                this.hppSearchQuery = e.target.value || '';
+                this.renderHppProducts();
+            });
+        }
         this.renderChart(d.deposit_chart);
         this.renderTopAgents(d.top_agents);
+        this.renderHppProducts();
         this.renderRecentAgents(d.recent_agents);
+    },
+
+    renderHppProducts() {
+        const tbody = document.getElementById('dashboardHppBody');
+        const metaEl = document.getElementById('dashboardHppMeta');
+        if (!tbody) return;
+
+        if (!this.hppProducts.length) {
+            if (metaEl) metaEl.textContent = '';
+            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:#9CA3AF;padding:2rem">Belum ada data HPP produk pada paket. Atur di menu Referensi Produk &amp; Paket Parsel.</td></tr>`;
+            return;
+        }
+
+        const keyword = (this.hppSearchQuery || '').trim().toLowerCase();
+        const filtered = keyword
+            ? this.hppProducts.filter((row) =>
+                `${row.package_name || ''} ${row.product_name || ''}`.toLowerCase().includes(keyword)
+            )
+            : this.hppProducts;
+
+        if (metaEl) {
+            metaEl.textContent = keyword
+                ? `Menampilkan ${filtered.length} dari ${this.hppProducts.length} item produk`
+                : `Total ${this.hppProducts.length} item produk`;
+        }
+
+        if (!filtered.length) {
+            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:#9CA3AF;padding:2rem">Data HPP produk tidak ditemukan untuk kata kunci tersebut.</td></tr>`;
+            return;
+        }
+
+        // Group by package to show per-package total HPP subtotal cleanly
+        const packageGroups = [];
+        const groupMap = new Map();
+        filtered.forEach((row) => {
+            const key = String(row.package_id);
+            if (!groupMap.has(key)) {
+                const group = {
+                    package_name: row.package_name || '-',
+                    package_price: Number(row.package_price || 0),
+                    items: [],
+                    total_hpp: 0
+                };
+                groupMap.set(key, group);
+                packageGroups.push(group);
+            }
+            const g = groupMap.get(key);
+            g.items.push(row);
+            g.total_hpp += Number(row.hpp || 0);
+        });
+
+        let rowNum = 0;
+        let html = '';
+        packageGroups.forEach((group) => {
+            group.items.forEach((item, idx) => {
+                rowNum += 1;
+                html += `
+                    <tr>
+                        <td>${rowNum}</td>
+                        <td style="font-weight:700;color:#111827">
+                            ${idx === 0 ? group.package_name : `<span style="color:#9CA3AF">${group.package_name}</span>`}
+                        </td>
+                        <td style="font-weight:600;color:#374151">${item.product_name || '-'}</td>
+                        <td style="font-weight:700;color:#1E3A8A">${formatRupiah(item.hpp || 0)}</td>
+                    </tr>
+                `;
+            });
+            html += `
+                <tr style="background:#F8FAFC">
+                    <td colspan="3" style="font-weight:800;color:#334155;text-align:right;font-size:0.82rem">
+                        Total HPP ${group.package_name}
+                    </td>
+                    <td style="font-weight:900;color:#DC2626">${formatRupiah(group.total_hpp)}</td>
+                </tr>
+            `;
+        });
+
+        tbody.innerHTML = html;
     },
 
     renderChart(data) {
