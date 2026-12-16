@@ -46,6 +46,7 @@ $stmt = $db->prepare("
         pp.total_days AS package_total_days,
         pp.safe_point AS package_safe_point,
         COALESCE(pp.incomplete_cut_percent, 0) AS package_cut_percent,
+        COALESCE(pp.cashback_amount, 0) AS package_cashback_amount,
         pp.price AS package_price,
         COALESCE(SUM(mp.day_count), 0) AS paid_days,
         COALESCE(SUM(mp.amount), 0) AS total_paid,
@@ -61,7 +62,7 @@ $stmt = $db->prepare("
     GROUP BY
         m.id, m.agent_id, m.package_id, m.name, m.reseller_name, m.phone, m.region_name, m.address,
         m.daily_amount, m.target_days, m.target_total, m.start_date, m.status, m.created_at,
-        pp.name, pp.package_type, pp.daily_payment, pp.total_days, pp.safe_point, pp.incomplete_cut_percent, pp.price
+        pp.name, pp.package_type, pp.daily_payment, pp.total_days, pp.safe_point, pp.incomplete_cut_percent, pp.cashback_amount, pp.price
     ORDER BY LOWER(TRIM(m.name)) ASC, m.name ASC, m.id ASC
 ");
 $stmt->execute([$user['id']]);
@@ -127,6 +128,7 @@ foreach ($members as &$member) {
 
     $member['package_type'] = $packageType;
     $member['package_cut_percent'] = $cutPercent;
+    $member['package_cashback_amount'] = floatval($member['package_cashback_amount'] ?? 0);
     $member['cut_amount'] = $cutAmount;
     $member['daily_amount'] = $dailyAmount;
     $member['target_days'] = $targetDays;

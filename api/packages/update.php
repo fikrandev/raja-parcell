@@ -30,6 +30,7 @@ $dailyPayment = floatval($input['daily_payment']);
 $totalDays = intval($input['total_days']);
 $safePoint = $packageType === 'uang' ? intval($input['safe_point'] ?? 0) : intval($input['safe_point'] ?? 70);
 $incompleteCutPercent = $packageType === 'uang' ? floatval($input['incomplete_cut_percent'] ?? 10) : 0.0;
+$cashbackAmount = max(0.0, floatval($input['cashback_amount'] ?? 0));
 $status = $input['status'] ?? 'active';
 
 if ($dailyPayment <= 0) {
@@ -91,7 +92,7 @@ $total = $dailyPayment * $totalDays;
 try {
     $db->beginTransaction();
 
-    $stmt = $db->prepare("UPDATE parcel_packages SET name = ?, package_type = ?, daily_payment = ?, total_days = ?, safe_point = ?, incomplete_cut_percent = ?, price = ?, description = ?, status = ? WHERE id = ?");
+    $stmt = $db->prepare("UPDATE parcel_packages SET name = ?, package_type = ?, daily_payment = ?, total_days = ?, safe_point = ?, incomplete_cut_percent = ?, cashback_amount = ?, price = ?, description = ?, status = ? WHERE id = ?");
     $stmt->execute([
         trim($input['name']),
         $packageType,
@@ -99,6 +100,7 @@ try {
         $totalDays,
         $safePoint,
         round($incompleteCutPercent, 2),
+        round($cashbackAmount, 2),
         $total,
         trim($input['description'] ?? ''),
         $status,

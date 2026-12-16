@@ -25,6 +25,7 @@ $stmt = $db->query("
         COALESCE(pp.daily_payment, 0) AS daily_payment,
         COALESCE(pp.total_days, 0) AS total_days,
         COALESCE(pp.incomplete_cut_percent, 0) AS incomplete_cut_percent,
+        COALESCE(pp.cashback_amount, 0) AS cashback_amount,
         COALESCE(GROUP_CONCAT(rp.name ORDER BY rp.name SEPARATOR ', '), '') AS product_names,
         COALESCE(GROUP_CONCAT(rp.id ORDER BY rp.name SEPARATOR ','), '') AS product_ids
     FROM parcel_packages pp
@@ -39,6 +40,7 @@ $packages = $stmt->fetchAll();
 foreach ($packages as &$pkg) {
     $pkg['package_type'] = ($pkg['package_type'] ?? 'barang') === 'uang' ? 'uang' : 'barang';
     $pkg['incomplete_cut_percent'] = floatval($pkg['incomplete_cut_percent'] ?? 0);
+    $pkg['cashback_amount'] = floatval($pkg['cashback_amount'] ?? 0);
 }
 unset($pkg);
 

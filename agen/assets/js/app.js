@@ -312,6 +312,7 @@ const AgenPages = {
                 const dailyAmount = Number(member.daily_amount || 0);
                 const isUang = (member.package_type || 'barang') === 'uang';
                 const cutPct = Number(member.package_cut_percent || 0);
+                const cashbackAmount = Number(member.package_cashback_amount || 0);
                 const isLunas = typeof member.is_lunas === 'boolean' ? member.is_lunas : (targetDays > 0 && paidDays >= targetDays);
                 const isSafe = typeof member.is_safe === 'boolean' ? member.is_safe : (isUang ? totalPaid > 0 : paidDays >= safePoint);
                 const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
@@ -333,7 +334,7 @@ const AgenPages = {
                 const lunasBadge = `<span style="display:inline-flex;align-items:center;gap:0.25rem;padding:0.24rem 0.6rem;border-radius:999px;background:#16A34A;color:#FFFFFF;font-size:0.72rem;font-weight:800;box-shadow:0 2px 6px rgba(22,163,74,0.25)">${lunasCheckSvg} Lunas</span>`;
 
                 const safeMoneyCell = isLunas
-                    ? lunasBadge
+                    ? `${lunasBadge}${cashbackAmount > 0 ? `<div style="font-size:0.69rem;color:#0F766E;font-weight:700;margin-top:0.2rem">Cashback ${formatRupiah(cashbackAmount)}</div>` : ''}`
                     : (isUang
                         ? (totalPaid > 0
                             ? `<div style="font-weight:800;color:#166534">${formatRupiah(safeExtraAmount)}</div><div style="font-size:0.69rem;color:#B45309">Potongan ${cutPct}% (-${formatRupiah(cutAmount)})</div>`

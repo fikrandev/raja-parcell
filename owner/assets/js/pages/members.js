@@ -174,6 +174,7 @@ window.OwnerPages.members = {
                     const dailyAmount = Number(m.daily_amount || 0);
                     const totalPaid = Number(m.total_must_deposit || 0);
                     const cutPct = Number(m.incomplete_cut_percent || 0);
+                    const cashbackAmount = Number(m.cashback_amount || 0);
                     const isLunas = typeof m.is_lunas === 'boolean' ? m.is_lunas : (targetDays > 0 && paidDays >= targetDays);
                     const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (isUang ? isLunas : (paidDays >= safePoint));
                     const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
@@ -187,7 +188,7 @@ window.OwnerPages.members = {
                             : (isSafe ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount)) : 0));
 
                     const safeMoneyHtml = isLunas
-                        ? lunasBadgeHtml
+                        ? `${lunasBadgeHtml}${cashbackAmount > 0 ? `<div style="font-size:0.71rem;color:#0F766E;font-weight:700;margin-top:0.2rem">Cashback ${formatRupiah(cashbackAmount)}</div>` : ''}`
                         : (isUang
                             ? (totalPaid > 0
                                 ? `<div style="font-weight:800;color:#166534">${formatRupiah(safeExtraAmount)}</div><div style="font-size:0.71rem;color:#B45309">Potongan ${cutPct}% (-${formatRupiah(cutAmount)})</div>`
@@ -414,6 +415,7 @@ window.OwnerPages.members = {
                     const dailyAmount = Number(m.daily_amount || 0);
                     const totalPaid = Number(m.total_must_deposit || 0);
                     const cutPct = Number(m.incomplete_cut_percent || 0);
+                    const cashbackAmount = Number(m.cashback_amount || 0);
                     const isLunas = typeof m.is_lunas === 'boolean' ? m.is_lunas : (targetDays > 0 && paidDays >= targetDays);
                     const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (isUang ? isLunas : (paidDays >= safePoint));
                     const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
@@ -427,7 +429,7 @@ window.OwnerPages.members = {
                             : (isSafe ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount)) : 0));
 
                     const safeMoneyCell = isLunas
-                        ? '<span class="badge badge-lunas">&#10003; Lunas</span>'
+                        ? `<span class="badge badge-lunas">&#10003; Lunas</span>${cashbackAmount > 0 ? `<div class="sub">Cashback ${formatRupiah(cashbackAmount)}</div>` : ''}`
                         : (isUang
                             ? (totalPaid > 0
                                 ? `<div class="bold green">${formatRupiah(safeExtraAmount)}</div><div class="sub">Potongan ${cutPct}% (-${formatRupiah(cutAmount)})</div>`

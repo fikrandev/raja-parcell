@@ -34,6 +34,7 @@ $stmt = $db->query("
         COALESCE(pp.package_type, 'barang') AS package_type,
         COALESCE(pp.safe_point, 70) AS safe_point,
         COALESCE(pp.incomplete_cut_percent, 0) AS incomplete_cut_percent,
+        COALESCE(pp.cashback_amount, 0) AS cashback_amount,
         pp.name AS package_name,
         COALESCE(SUM(mp.day_count), 0) AS paid_days,
         COALESCE(SUM(CASE WHEN mp.deposit_id IS NOT NULL THEN mp.day_count ELSE 0 END), 0) AS deposited_days,
@@ -45,7 +46,7 @@ $stmt = $db->query("
     LEFT JOIN parcel_packages pp ON pp.id = m.package_id
     LEFT JOIN member_payments mp ON mp.member_id = m.id
     GROUP BY
-        m.id, m.agent_id, m.name, m.region_name, m.status, m.daily_amount, m.target_days, m.target_total, pp.name, pp.package_type, pp.safe_point, pp.incomplete_cut_percent
+        m.id, m.agent_id, m.name, m.region_name, m.status, m.daily_amount, m.target_days, m.target_total, pp.name, pp.package_type, pp.safe_point, pp.incomplete_cut_percent, pp.cashback_amount
     ORDER BY LOWER(TRIM(u.name)) ASC, u.name ASC, LOWER(TRIM(m.name)) ASC, m.name ASC, m.id ASC
 ");
 $rows = $stmt->fetchAll();
@@ -104,6 +105,7 @@ foreach ($rows as $row) {
         'package_name' => $row['package_name'] ?: '-',
         'package_type' => $packageType,
         'incomplete_cut_percent' => $cutPercent,
+        'cashback_amount' => floatval($row['cashback_amount'] ?? 0),
         'cut_amount' => $cutAmount,
         'daily_amount' => $dailyAmount,
         'safe_point' => $safePoint,

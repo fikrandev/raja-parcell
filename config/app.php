@@ -48,7 +48,7 @@ $baseUrl = $configuredBaseUrl !== false && trim($configuredBaseUrl) !== ''
     : rp_detect_base_url();
 define('BASE_URL', $baseUrl);
 define('APP_NAME', 'Raja Parcel');
-define('APP_RELEASE_VERSION', '20261216-v14');
+require_once __DIR__ . '/release.php';
 
 // JWT Secret Key (use env JWT_SECRET in production)
 $jwtSecret = getenv('JWT_SECRET');

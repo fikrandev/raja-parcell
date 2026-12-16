@@ -37,13 +37,14 @@ window.OwnerPages.packages = {
                                     <th>Pembayaran/Hari</th>
                                     <th>Jumlah Hari</th>
                                     <th>Titik Aman / Potongan</th>
+                                    <th>Cashback</th>
                                     <th>Total</th>
                                     <th>Barang Paket</th>
                                     <th>Status</th>
                                     <th>Aksi</th>
                                 </tr>
                             </thead>
-                            <tbody id="packagesBody"><tr><td colspan="10" style="text-align:center;color:#9CA3AF;padding:2rem">Memuat...</td></tr></tbody>
+                            <tbody id="packagesBody"><tr><td colspan="11" style="text-align:center;color:#9CA3AF;padding:2rem">Memuat...</td></tr></tbody>
                         </table>
                     </div>
                 </div>
@@ -71,7 +72,7 @@ window.OwnerPages.packages = {
 
         if (!result.success) {
             this.packages = [];
-            tbody.innerHTML = `<tr><td colspan="10">${RajaUI.emptyState('Gagal memuat paket parsel')}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="11">${RajaUI.emptyState('Gagal memuat paket parsel')}</td></tr>`;
             return;
         }
 
@@ -86,7 +87,7 @@ window.OwnerPages.packages = {
 
         if (!this.packages.length) {
             if (metaEl) metaEl.textContent = '';
-            tbody.innerHTML = `<tr><td colspan="10">${RajaUI.emptyState('Belum ada paket parsel')}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="11">${RajaUI.emptyState('Belum ada paket parsel')}</td></tr>`;
             return;
         }
 
@@ -108,19 +109,23 @@ window.OwnerPages.packages = {
         }
 
         if (!filtered.length) {
-            tbody.innerHTML = `<tr><td colspan="10">${RajaUI.emptyState('Paket tidak ditemukan untuk kata kunci tersebut')}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="11">${RajaUI.emptyState('Paket tidak ditemukan untuk kata kunci tersebut')}</td></tr>`;
             return;
         }
 
         tbody.innerHTML = filtered.map((pkg, i) => {
             const isUang = pkg.package_type === 'uang';
             const cutPct = Number(pkg.incomplete_cut_percent || 0);
+            const cashbackAmount = Number(pkg.cashback_amount || 0);
             const typeBadge = isUang
                 ? '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.55rem;border-radius:999px;background:#FEF3C7;border:1px solid #FDE68A;color:#92400E;font-size:0.72rem;font-weight:800">Paket Uang</span>'
                 : '<span style="display:inline-flex;align-items:center;padding:0.22rem 0.55rem;border-radius:999px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1D4ED8;font-size:0.72rem;font-weight:800">Paket Barang</span>';
             const ruleCell = isUang
                 ? `<span style="font-weight:800;color:#B45309">Potongan ${cutPct}%</span><div style="font-size:0.7rem;color:#64748B">Jika tidak tuntas</div>`
                 : `${pkg.safe_point || 70} hari`;
+            const cashbackCell = cashbackAmount > 0
+                ? `<span style="font-weight:800;color:#0F766E">${formatRupiah(cashbackAmount)}</span>`
+                : '<span style="color:#9CA3AF">-</span>';
             return `
             <tr>
                 <td>${i + 1}</td>
@@ -129,6 +134,7 @@ window.OwnerPages.packages = {
                 <td>${formatRupiah(pkg.daily_payment || 0)}</td>
                 <td>${pkg.total_days || 0} hari</td>
                 <td>${ruleCell}</td>
+                <td>${cashbackCell}</td>
                 <td style="font-weight:700;color:#16A34A">${formatRupiah(pkg.price)}</td>
                 <td style="max-width:220px;white-space:normal">${isUang ? '<span style="color:#9CA3AF">Tabungan Uang</span>' : (pkg.product_names || '-')}</td>
                 <td>${RajaUI.statusBadge(pkg.status)}</td>
@@ -189,7 +195,8 @@ window.OwnerPages.packages = {
                 { name: 'daily_payment', label: 'Jumlah Pembayaran per Hari', type: 'number', value: pkg?.daily_payment, required: true, placeholder: 'Rp 0' },
                 { name: 'total_days', label: 'Jumlah Hari', type: 'integer', value: pkg?.total_days || '', required: true, placeholder: 'Contoh: 308' },
                 { name: 'safe_point', label: 'Titik Aman (hari)', type: 'integer', value: pkg?.safe_point || 70, required: initialPackageType === 'barang', placeholder: 'Contoh: 110', min: 0, step: 1 },
-                { name: 'incomplete_cut_percent', label: 'Potongan Jika Tidak Tuntas (%)', type: 'integer', value: pkg?.package_type === 'uang' ? (pkg?.incomplete_cut_percent ?? 10) : 10, required: initialPackageType === 'uang', placeholder: 'Contoh: 10', min: 0, step: '0.5' },
+                { name: 'incomplete_cut_percent', label: 'Potongan Paket Uang Jika Tidak Tuntas (%)', type: 'integer', value: pkg?.package_type === 'uang' ? (pkg?.incomplete_cut_percent ?? 10) : 10, required: initialPackageType === 'uang', placeholder: 'Contoh: 10', min: 0, step: '0.5' },
+                { name: 'cashback_amount', label: 'Cashback Paket (Rp - Opsional)', type: 'number', value: Number(pkg?.cashback_amount || 0) > 0 ? pkg.cashback_amount : '', required: false, placeholder: 'Contoh: Rp 100.000 (kosongkan jika tidak ada)' },
                 { name: 'total_preview', label: 'Total (Hari x Pembayaran Harian)', type: 'text', value: pkg?.price ? formatRupiah(pkg.price) : 'Rp 0', readonly: true, placeholder: 'Rp 0' },
                 { name: 'product_ids', label: 'Barang dalam Paket', type: 'checkboxes', required: false, value: selectedProductIds, options: productOptions },
                 { name: 'description', label: 'Keterangan (Opsional)', type: 'textarea', value: pkg?.description, placeholder: 'Catatan tambahan paket...' },
@@ -219,6 +226,7 @@ window.OwnerPages.packages = {
                     total_days: parseInt(data.total_days || '0', 10),
                     safe_point: packageType === 'uang' ? 0 : parseInt(data.safe_point || '70', 10),
                     incomplete_cut_percent: packageType === 'uang' ? parseFloat(String(data.incomplete_cut_percent ?? '10')) : 0,
+                    cashback_amount: parseRupiahInput(String(data.cashback_amount || 0)),
                     description: data.description || '',
                     product_ids: packageType === 'uang' ? [] : productIds.map(v => parseInt(v, 10)).filter(v => v > 0)
                 };

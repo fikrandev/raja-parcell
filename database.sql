@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS parcel_packages (
     total_days INT NOT NULL DEFAULT 0,
     safe_point INT NOT NULL DEFAULT 70,
     incomplete_cut_percent DECIMAL(5, 2) NOT NULL DEFAULT 0,
+    cashback_amount DECIMAL(15, 2) NOT NULL DEFAULT 0,
     price DECIMAL(15, 2) NOT NULL DEFAULT 0,
     description TEXT,
     status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
