@@ -119,6 +119,7 @@ window.OwnerPages.members = {
                 const dailyAmount = Number(m.daily_amount || 0);
                 const totalPaid = Number(m.total_must_deposit || 0);
                 const cutPct = Number(m.incomplete_cut_percent || 0);
+                const cashbackAmount = Number(m.cashback_amount || 0);
                 const isLunas = typeof m.is_lunas === 'boolean' ? m.is_lunas : (targetDays > 0 && paidDays >= targetDays);
                 const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (isUang ? isLunas : (paidDays >= safePoint));
                 const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
@@ -129,13 +130,17 @@ window.OwnerPages.members = {
                         : (isSafe ? Number(m.safe_extra_amount ?? (safeExtraDays * dailyAmount)) : 0));
 
                 acc.member_count += 1;
-                if (isLunas) acc.lunas_count += 1;
+                if (isLunas) {
+                    acc.lunas_count += 1;
+                    acc.total_lunas_cashback += cashbackAmount;
+                }
                 acc.total_paid += totalPaid;
                 acc.total_deposited += Number(m.total_deposited || 0);
                 acc.total_assets += Number(m.remaining_asset || 0);
                 acc.total_safe_extra += safeExtraAmount;
+                acc.total_payout += (isLunas ? cashbackAmount : safeExtraAmount);
                 return acc;
-            }, { member_count: 0, lunas_count: 0, total_paid: 0, total_deposited: 0, total_assets: 0, total_safe_extra: 0 });
+            }, { member_count: 0, lunas_count: 0, total_paid: 0, total_deposited: 0, total_assets: 0, total_safe_extra: 0, total_lunas_cashback: 0, total_payout: 0 });
 
             return {
                 ...group,
@@ -242,6 +247,7 @@ window.OwnerPages.members = {
                 const dailyAmount = Number(m.daily_amount || 0);
                 const totalPaid = Number(m.total_must_deposit || 0);
                 const cutPct = Number(m.incomplete_cut_percent || 0);
+                const cashbackAmount = Number(m.cashback_amount || 0);
                 const isLunas = typeof m.is_lunas === 'boolean' ? m.is_lunas : (targetDays > 0 && paidDays >= targetDays);
                 const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (isUang ? isLunas : (paidDays >= safePoint));
                 const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
@@ -256,11 +262,17 @@ window.OwnerPages.members = {
                 acc.totalDeposited += Number(m.total_deposited || 0);
                 acc.totalAssets += Number(m.remaining_asset || 0);
                 acc.totalSafeExtra += safeExtraAmount;
-                if (isLunas) acc.lunasCount += 1;
+                if (isLunas) {
+                    acc.lunasCount += 1;
+                    acc.totalLunasCashback += cashbackAmount;
+                }
+                acc.totalPayout += (isLunas ? cashbackAmount : safeExtraAmount);
                 return acc;
-            }, { totalPackage: 0, totalMustDeposit: 0, totalDeposited: 0, totalAssets: 0, totalSafeExtra: 0, lunasCount: 0 });
+            }, { totalPackage: 0, totalMustDeposit: 0, totalDeposited: 0, totalAssets: 0, totalSafeExtra: 0, totalLunasCashback: 0, totalPayout: 0, lunasCount: 0 });
 
             const totalSafeExtraDisplay = Number(summary.total_safe_extra ?? groupTotals.totalSafeExtra);
+            const totalLunasCashbackDisplay = Number(summary.total_lunas_cashback ?? groupTotals.totalLunasCashback);
+            const totalPayoutDisplay = Number(summary.total_payout ?? (totalSafeExtraDisplay + totalLunasCashbackDisplay));
             const lunasCountDisplay = Number(summary.lunas_count ?? groupTotals.lunasCount);
 
             return `
@@ -274,7 +286,8 @@ window.OwnerPages.members = {
                             <span style="display:inline-flex;align-items:center;padding:0.24rem 0.52rem;border-radius:999px;border:1px solid #E2E8F0;background:#F8FAFC;font-size:0.72rem;font-weight:700;color:#475569">${summary.member_count || 0} anggota</span>
                             <span style="display:inline-flex;align-items:center;padding:0.24rem 0.52rem;border-radius:999px;border:1px solid #BBF7D0;background:#ECFDF5;font-size:0.72rem;font-weight:700;color:#166534">Sudah disetor ${formatRupiah(summary.total_deposited || 0)}</span>
                             <span style="display:inline-flex;align-items:center;padding:0.24rem 0.52rem;border-radius:999px;border:1px solid #FDE68A;background:#FFFBEB;font-size:0.72rem;font-weight:700;color:#92400E">Sisa aset ${formatRupiah(summary.total_assets || 0)}</span>
-                            <span style="display:inline-flex;align-items:center;padding:0.24rem 0.56rem;border-radius:999px;border:1px solid #93C5FD;background:#EFF6FF;font-size:0.72rem;font-weight:800;color:#1E40AF">Total Uang Titik Aman ${formatRupiah(totalSafeExtraDisplay)}</span>
+                            <span style="display:inline-flex;align-items:center;padding:0.24rem 0.56rem;border-radius:999px;border:1px solid #93C5FD;background:#EFF6FF;font-size:0.72rem;font-weight:800;color:#1E40AF">${totalLunasCashbackDisplay > 0 ? `Total Uang + Cashback ${formatRupiah(totalPayoutDisplay)}` : `Total Uang Titik Aman ${formatRupiah(totalSafeExtraDisplay)}`}</span>
+                            ${totalLunasCashbackDisplay > 0 ? `<span style="display:inline-flex;align-items:center;padding:0.24rem 0.56rem;border-radius:999px;border:1px solid #99F6E4;background:#F0FDFA;font-size:0.72rem;font-weight:800;color:#0F766E">Total Cashback ${formatRupiah(totalLunasCashbackDisplay)}</span>` : ''}
                             ${lunasCountDisplay > 0 ? `<span style="display:inline-flex;align-items:center;gap:0.2rem;padding:0.24rem 0.52rem;border-radius:999px;background:#16A34A;color:#FFFFFF;font-size:0.72rem;font-weight:800">&#10003; ${lunasCountDisplay} Lunas</span>` : ''}
                             <button type="button" onclick="OwnerPages.members.printAgent(${Number(group.agent_id)})" style="display:inline-flex;align-items:center;gap:0.35rem;border:none;background:#1E3A8A;color:#FFFFFF;font-size:0.74rem;font-weight:700;padding:0.36rem 0.72rem;border-radius:8px;cursor:pointer">
                                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
@@ -315,8 +328,10 @@ window.OwnerPages.members = {
                                     <td style="font-weight:800;color:#B45309">${formatRupiah(groupTotals.totalAssets)}</td>
                                     <td style="color:#9CA3AF">-</td>
                                     <td>
-                                        <div style="font-weight:900;color:#1E40AF">${formatRupiah(totalSafeExtraDisplay)}</div>
-                                        ${lunasCountDisplay > 0 ? `<div style="font-size:0.7rem;color:#166534;font-weight:700">Di luar ${lunasCountDisplay} lunas</div>` : ''}
+                                        <div style="font-weight:900;color:#1E40AF">${formatRupiah(totalPayoutDisplay)}</div>
+                                        ${totalLunasCashbackDisplay > 0
+                                            ? `<div style="font-size:0.69rem;color:#64748B;font-weight:600">Titik aman: ${formatRupiah(totalSafeExtraDisplay)}</div><div style="font-size:0.69rem;color:#0F766E;font-weight:700">Cashback: ${formatRupiah(totalLunasCashbackDisplay)}</div>`
+                                            : (lunasCountDisplay > 0 ? `<div style="font-size:0.7rem;color:#166534;font-weight:700">Di luar ${lunasCountDisplay} lunas</div>` : '')}
                                     </td>
                                     <td style="color:#9CA3AF">-</td>
                                     <td style="color:#9CA3AF">${lunasCountDisplay > 0 ? `<span style="font-size:0.72rem;font-weight:800;color:#166534">${lunasCountDisplay} Lunas</span>` : '-'}</td>
@@ -381,6 +396,7 @@ window.OwnerPages.members = {
                 const dailyAmount = Number(m.daily_amount || 0);
                 const totalPaid = Number(m.total_must_deposit || 0);
                 const cutPct = Number(m.incomplete_cut_percent || 0);
+                const cashbackAmount = Number(m.cashback_amount || 0);
                 const isLunas = typeof m.is_lunas === 'boolean' ? m.is_lunas : (targetDays > 0 && paidDays >= targetDays);
                 const isSafe = typeof m.is_safe === 'boolean' ? m.is_safe : (isUang ? isLunas : (paidDays >= safePoint));
                 const safeExtraDays = (!isUang && !isLunas && isSafe) ? Math.max(0, paidDays - safePoint) : 0;
@@ -395,7 +411,11 @@ window.OwnerPages.members = {
                 acc.totalDeposited += Number(m.total_deposited || 0);
                 acc.totalRemaining += Number(m.remaining_asset || 0);
                 acc.totalSafeExtra += safeExtraAmount;
-                if (isLunas) acc.lunasCount += 1;
+                if (isLunas) {
+                    acc.lunasCount += 1;
+                    acc.totalLunasCashback += cashbackAmount;
+                }
+                acc.totalPayout += (isLunas ? cashbackAmount : safeExtraAmount);
                 return acc;
             }, {
                 totalPackage: 0,
@@ -403,6 +423,8 @@ window.OwnerPages.members = {
                 totalDeposited: 0,
                 totalRemaining: 0,
                 totalSafeExtra: 0,
+                totalLunasCashback: 0,
+                totalPayout: 0,
                 lunasCount: 0
             });
 
@@ -492,7 +514,8 @@ window.OwnerPages.members = {
                         <div class="summary-pill"><span>Total Harus Disetor:</span> <strong>${formatRupiah(totals.totalMustDeposit)}</strong></div>
                         <div class="summary-pill green-bg"><span>Sudah Disetor:</span> <strong>${formatRupiah(totals.totalDeposited)}</strong></div>
                         <div class="summary-pill amber-bg"><span>Sisa Aset:</span> <strong>${formatRupiah(totals.totalRemaining)}</strong></div>
-                        <div class="summary-pill blue-bg"><span>Total Uang Titik Aman:</span> <strong>${formatRupiah(totals.totalSafeExtra)}</strong>${totals.lunasCount > 0 ? ` <span>(di luar ${totals.lunasCount} lunas)</span>` : ''}</div>
+                        <div class="summary-pill blue-bg"><span>${totals.totalLunasCashback > 0 ? 'Total Uang + Cashback:' : 'Total Uang Titik Aman:'}</span> <strong>${formatRupiah(totals.totalPayout)}</strong></div>
+                        ${totals.totalLunasCashback > 0 ? `<div class="summary-pill green-bg"><span>Total Cashback Lunas:</span> <strong>${formatRupiah(totals.totalLunasCashback)}</strong></div>` : ''}
                     </div>
 
                     <table>
@@ -522,8 +545,10 @@ window.OwnerPages.members = {
                                 <td class="right bold amber">${formatRupiah(totals.totalRemaining)}</td>
                                 <td class="center">-</td>
                                 <td class="right bold green">
-                                    ${formatRupiah(totals.totalSafeExtra)}
-                                    ${totals.lunasCount > 0 ? `<div class="sub">Di luar ${totals.lunasCount} lunas</div>` : ''}
+                                    ${formatRupiah(totals.totalPayout)}
+                                    ${totals.totalLunasCashback > 0
+                                        ? `<div class="sub">Titik aman: ${formatRupiah(totals.totalSafeExtra)} &bull; Cashback: ${formatRupiah(totals.totalLunasCashback)}</div>`
+                                        : (totals.lunasCount > 0 ? `<div class="sub">Di luar ${totals.lunasCount} lunas</div>` : '')}
                                 </td>
                                 <td class="center">${totals.lunasCount > 0 ? `<span class="badge badge-lunas">&#10003; ${totals.lunasCount} Lunas</span>` : '-'}</td>
                             </tr>

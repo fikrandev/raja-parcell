@@ -300,6 +300,7 @@ const AgenPages = {
             let sumTargetTotal = 0;
             let sumRemaining = 0;
             let sumSafeExtra = 0;
+            let sumLunasCashback = 0;
             let sumLunasCount = 0;
 
             tbody.innerHTML = filtered.map((member, index) => {
@@ -328,7 +329,10 @@ const AgenPages = {
                 sumTargetTotal += targetTotal;
                 sumRemaining += remainingAmount;
                 sumSafeExtra += safeExtraAmount;
-                if (isLunas) sumLunasCount += 1;
+                if (isLunas) {
+                    sumLunasCount += 1;
+                    sumLunasCashback += cashbackAmount;
+                }
 
                 const lunasCheckSvg = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
                 const lunasBadge = `<span style="display:inline-flex;align-items:center;gap:0.25rem;padding:0.24rem 0.6rem;border-radius:999px;background:#16A34A;color:#FFFFFF;font-size:0.72rem;font-weight:800;box-shadow:0 2px 6px rgba(22,163,74,0.25)">${lunasCheckSvg} Lunas</span>`;
@@ -386,14 +390,17 @@ const AgenPages = {
                 `;
             }).join('');
 
+            const sumTotalPayout = sumSafeExtra + sumLunasCashback;
             const tfootEl = document.getElementById('homeMembersFoot');
             if (tfootEl) {
                 tfootEl.innerHTML = `
                     <tr style="background:#F8FAFC;border-top:2px solid #E2E8F0">
                         <td colspan="5" style="padding:0.65rem 0.5rem;font-weight:800;color:#111827">Total (${filtered.length} anggota)</td>
                         <td style="padding:0.65rem 0.5rem">
-                            <div style="font-weight:900;color:#1E40AF">${formatRupiah(sumSafeExtra)}</div>
-                            ${sumLunasCount > 0 ? `<div style="font-size:0.69rem;color:#166534;font-weight:700">Di luar ${sumLunasCount} lunas</div>` : ''}
+                            <div style="font-weight:900;color:#1E40AF">${formatRupiah(sumTotalPayout)}</div>
+                            ${sumLunasCashback > 0
+                                ? `<div style="font-size:0.68rem;color:#64748B;font-weight:600">Titik aman: ${formatRupiah(sumSafeExtra)}</div><div style="font-size:0.68rem;color:#0F766E;font-weight:700">Cashback: ${formatRupiah(sumLunasCashback)}</div>`
+                                : (sumLunasCount > 0 ? `<div style="font-size:0.69rem;color:#166534;font-weight:700">Di luar ${sumLunasCount} lunas</div>` : '')}
                         </td>
                         <td style="padding:0.65rem 0.5rem;font-weight:800;color:#1E3A8A">${formatRupiah(sumTargetTotal)}</td>
                         <td style="padding:0.65rem 0.5rem;font-weight:800;color:#B91C1C">${formatRupiah(sumRemaining)}</td>
